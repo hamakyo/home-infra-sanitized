@@ -1,5 +1,5 @@
 ---
-- name: Update initramfs for usb-storage quirk
+- name: Update initramfs after usb-storage quirk removal
   ansible.builtin.command: update-initramfs -u
   changed_when: true
 

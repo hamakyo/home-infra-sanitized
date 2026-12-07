@@ -68,6 +68,31 @@ TOOLS = [
             "properties": {},
         },
     },
+    {
+        "name": "get_vulnerability_delta_report",
+        "description": (
+            "Return day-over-day Fleet vulnerability & vulnerable-software deltas from PostgreSQL mart.* "
+            "(mart_vulnerability_delta, mart_vulnerable_software_delta, mart_vulnerable_software_by_source) "
+            "for automated patch triage."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "description": "Max items per list (1-50, default 15)",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 15,
+                },
+                "include_baseline": {
+                    "type": "boolean",
+                    "description": "Include top current high-priority baseline CVEs & vulnerable software even when delta is 0",
+                    "default": False,
+                },
+            },
+        },
+    },
 ]
 
 
@@ -126,6 +151,166 @@ def tool_snapshot() -> dict[str, Any]:
         "assets": assets,
         "identities": identities,
         "latest_rag_eval": rag_eval,
+    }
+
+
+def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
+    limit = max(1, min(int(args.get("limit") or 15), 50))
+    include_baseline = bool(args.get("include_baseline", False))
+    with db_connect() as conn:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            cur.execute(
+                """
+                SELECT
+                    MAX(snapshot_date) AS latest_snapshot_date,
+                    MAX(prev_snapshot_date) AS previous_snapshot_date,
+                    COUNT(*) FILTER (WHERE delta_status IN ('new', 'hosts_increased')) AS delta_cve_count,
+                    COUNT(*) FILTER (WHERE is_actionable_delta) AS delta_priority_cve_count,
+                    COUNT(*) FILTER (WHERE priority_tier IN ('kev', 'critical', 'high', 'multi_host')) AS total_priority_cves
+                FROM mart.mart_vulnerability_delta;
+                """
+            )
+            cve_summary = dict(cur.fetchone() or {})
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE is_actionable_delta) AS delta_software_count,
+                    COUNT(*) AS total_tracked_software
+                FROM mart.mart_vulnerable_software_delta;
+                """
+            )
+            sw_summary = dict(cur.fetchone() or {})
+            cur.execute(
+                """
+                SELECT cve, priority_tier, hosts_count, prev_hosts_count, hosts_delta,
+                       cvss_score, cisa_known_exploit, delta_status, details_link
+                FROM mart.mart_vulnerability_delta
+                WHERE delta_status IN ('new', 'hosts_increased')
+                ORDER BY is_actionable_delta DESC, hosts_count DESC, cvss_score DESC NULLS LAST, cve
+                LIMIT %s;
+                """,
+                (limit,),
+            )
+            delta_cves = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT software_id, software_name, software_version, package_source,
+                       hosts_count, prev_hosts_count, vuln_count, prev_vuln_count, vuln_delta,
+                       top_cve, delta_status
+                FROM mart.mart_vulnerable_software_delta
+                WHERE is_actionable_delta
+                ORDER BY hosts_count DESC, vuln_delta DESC, vuln_count DESC, software_name
+                LIMIT %s;
+                """,
+                (limit,),
+            )
+            delta_software = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT package_source, package_count, total_vulns, multi_host_packages
+                FROM mart.mart_vulnerable_software_by_source
+                WHERE snapshot_date = (SELECT MAX(snapshot_date) FROM mart.mart_vulnerable_software_by_source)
+                ORDER BY total_vulns DESC, package_source;
+                """
+            )
+            by_source = [dict(r) for r in cur.fetchall()]
+
+            baseline_cves = []
+            baseline_software = []
+            if include_baseline:
+                cur.execute(
+                    """
+                    SELECT cve, priority_tier, hosts_count, cvss_score, cisa_known_exploit, details_link
+                    FROM mart.mart_vulnerability_delta
+                    WHERE priority_tier IN ('kev', 'critical', 'high', 'multi_host')
+                    ORDER BY hosts_count DESC, cvss_score DESC NULLS LAST, cve
+                    LIMIT %s;
+                    """,
+                    (limit,),
+                )
+                baseline_cves = [dict(r) for r in cur.fetchall()]
+                cur.execute(
+                    """
+                    SELECT software_id, software_name, software_version, package_source,
+                           hosts_count, vuln_count, top_cve
+                    FROM mart.mart_vulnerable_software_delta
+                    ORDER BY hosts_count DESC, vuln_count DESC, software_name
+                    LIMIT %s;
+                    """,
+                    (limit,),
+                )
+                baseline_software = [dict(r) for r in cur.fetchall()]
+
+            cur.execute(
+                """
+                SELECT
+                    MAX(snapshot_date) AS latest_date,
+                    MAX(prev_snapshot_date) AS prev_date,
+                    COUNT(*) AS open_total,
+                    COUNT(*) FILTER (WHERE severity IN ('critical', 'high')) AS open_critical_high,
+                    COUNT(*) FILTER (WHERE is_actionable_delta) AS delta_critical_high
+                FROM mart.mart_github_dependabot_delta;
+                """
+            )
+            gh_summary = dict(cur.fetchone() or {})
+            cur.execute(
+                """
+                SELECT repo_name, open_alerts, critical_count, high_count, medium_count, low_count,
+                       new_critical_high_count, ecosystems
+                FROM mart.mart_github_dependabot_by_repo
+                ORDER BY critical_count DESC, high_count DESC, open_alerts DESC, repo_name;
+                """
+            )
+            gh_by_repo = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT repo_name, alert_number, severity, cvss_score, ghsa_id, cve_id,
+                       package_ecosystem, package_name, manifest_path,
+                       vulnerable_version_range, first_patched_version, summary, html_url
+                FROM mart.mart_github_dependabot_delta
+                WHERE is_actionable_delta
+                ORDER BY CASE severity WHEN 'critical' THEN 1 ELSE 2 END, cvss_score DESC NULLS LAST, repo_name, alert_number
+                LIMIT %s;
+                """,
+                (limit,),
+            )
+            gh_delta_alerts = [dict(r) for r in cur.fetchall()]
+            gh_baseline_crit_high = []
+            if include_baseline:
+                cur.execute(
+                    """
+                    SELECT repo_name, alert_number, severity, cvss_score, ghsa_id, cve_id,
+                           package_ecosystem, package_name, first_patched_version, summary, html_url
+                    FROM mart.mart_github_dependabot_delta
+                    WHERE severity IN ('critical', 'high')
+                    ORDER BY CASE severity WHEN 'critical' THEN 1 ELSE 2 END, cvss_score DESC NULLS LAST, repo_name, alert_number
+                    LIMIT %s;
+                    """,
+                    (limit,),
+                )
+                gh_baseline_crit_high = [dict(r) for r in cur.fetchall()]
+
+    return {
+        "latest_snapshot_date": cve_summary.get("latest_snapshot_date"),
+        "previous_snapshot_date": cve_summary.get("previous_snapshot_date"),
+        "delta_cve_count": int(cve_summary.get("delta_cve_count") or 0),
+        "delta_priority_cve_count": int(cve_summary.get("delta_priority_cve_count") or 0),
+        "total_priority_cves": int(cve_summary.get("total_priority_cves") or 0),
+        "delta_software_count": int(sw_summary.get("delta_software_count") or 0),
+        "total_tracked_software": int(sw_summary.get("total_tracked_software") or 0),
+        "delta_cves": delta_cves,
+        "delta_software": delta_software,
+        "by_source": by_source,
+        "baseline_priority_cves": baseline_cves,
+        "baseline_top_software": baseline_software,
+        "github_dependabot_latest_date": gh_summary.get("latest_date"),
+        "github_dependabot_prev_date": gh_summary.get("prev_date"),
+        "github_dependabot_open_total": int(gh_summary.get("open_total") or 0),
+        "github_dependabot_open_critical_high": int(gh_summary.get("open_critical_high") or 0),
+        "github_dependabot_delta_critical_high_count": int(gh_summary.get("delta_critical_high") or 0),
+        "github_dependabot_by_repo": gh_by_repo,
+        "github_dependabot_delta_alerts": gh_delta_alerts,
+        "github_dependabot_baseline_critical_high": gh_baseline_crit_high,
     }
 
 
@@ -191,6 +376,8 @@ async def mcp_endpoint(request: Request) -> Response:
                 data = tool_search(args)
             elif name == "get_infra_governance_snapshot":
                 data = tool_snapshot()
+            elif name == "get_vulnerability_delta_report":
+                data = tool_vulnerability_delta(args)
             else:
                 return JSONResponse(
                     {

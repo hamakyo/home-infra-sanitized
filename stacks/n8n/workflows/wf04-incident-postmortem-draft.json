@@ -1,0 +1,686 @@
+{
+  "id": "wf04IncidentPostmortemDraft",
+  "name": "WF04: 障害復旧後ポストモーテム下書き自動生成（GitHub Issue＋RAG＋Discord）",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "incident-postmortem",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wf04-webhook",
+      "name": "Postmortem Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        320
+      ],
+      "webhookId": "wf04-incident-postmortem",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-n8n-webhook",
+          "name": "n8n Webhook Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst body = raw.body || raw;\nconst issueNumber = parseInt(String(body.issue_number || ''), 10);\nconst valid = Number.isInteger(issueNumber) && issueNumber > 0;\nconst host = String(body.host || '').trim();\nconst problem = String(body.problem || '').trim();\nconst severity = String(body.severity || '').trim();\nconst recoveryTime = String(body.recovery_time || '').trim();\nconst dryRun = body.dry_run === true || String(body.dry_run || '').toLowerCase() === 'true';\n\nreturn [{\n  json: {\n    valid,\n    issue_number: valid ? issueNumber : 0,\n    host,\n    problem,\n    severity,\n    recovery_time: recoveryTime,\n    dry_run: dryRun\n  }\n}];"
+      },
+      "id": "wf04-parse",
+      "name": "Parse Postmortem Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf04-valid",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf04-if-valid",
+      "name": "Valid Issue Number?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        620,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, workflow: 'wf04IncidentPostmortemDraft', error: 'missing_or_invalid_issue_number' }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "wf04-resp-invalid",
+      "name": "Respond (Invalid)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        860,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $json.issue_number }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf04"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf04-gh-issue",
+      "name": "Fetch GitHub Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        240
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $('Parse Postmortem Request').first().json.issue_number }}/comments?per_page=30",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf04"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf04-gh-comments",
+      "name": "Fetch GitHub Issue Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1080,
+        240
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $('Parse Postmortem Request').first().json;\nconst issueResp = $('Fetch GitHub Issue').first().json;\nconst commentsResp = $input.first().json;\nconst marker = '<!-- wf04-postmortem-draft -->';\n\nif (issueResp?.statusCode !== 200 || !issueResp?.body?.number) {\n  return [{\n    json: {\n      should_generate: false,\n      skip_reason: `issue_fetch_error_${issueResp?.statusCode ?? 'unknown'}`,\n      issue_number: req.issue_number\n    }\n  }];\n}\n\nconst issue = issueResp.body;\nconst comments = Array.isArray(commentsResp?.body) ? commentsResp.body : [];\nconst already = comments.some(c => typeof c.body === 'string' && c.body.includes(marker));\nif (already) {\n  return [{\n    json: {\n      should_generate: false,\n      skip_reason: 'already_drafted',\n      issue_number: issue.number,\n      issue_url: issue.html_url\n    }\n  }];\n}\n\nconst createdAt = issue.created_at || '';\nconst closedAt = issue.closed_at || req.recovery_time || '';\nlet durationMinutes = null;\nif (createdAt && closedAt) {\n  const startMs = Date.parse(createdAt);\n  const endMs = Date.parse(closedAt);\n  if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs >= startMs) {\n    durationMinutes = Math.round(((endMs - startMs) / 60000) * 10) / 10;\n  }\n}\n\nconst timelineLines = [\n  `- 作成 (${createdAt}): ${issue.title}`,\n  ...comments.map((c, idx) => `- コメント #${idx + 1} (${c.created_at}): ${String(c.body || '').replace(/\\s+/g, ' ').slice(0, 260)}`),\n  closedAt ? `- クローズ (${closedAt}): state=${issue.state} (${issue.state_reason || 'completed'})` : ''\n].filter(Boolean).join('\\n');\n\nconst query = `${req.host} ${issue.title} 設計 復旧 再発防止`.trim();\n\nreturn [{\n  json: {\n    should_generate: true,\n    skip_reason: null,\n    marker,\n    dry_run: req.dry_run,\n    issue_number: issue.number,\n    issue_url: issue.html_url,\n    issue_title: issue.title,\n    issue_state: issue.state,\n    created_at: createdAt,\n    closed_at: closedAt,\n    duration_minutes: durationMinutes,\n    issue_body_excerpt: String(issue.body || '').slice(0, 2000),\n    timeline_text: timelineLines.slice(0, 2800),\n    comment_count: comments.length,\n    rag_payload: {\n      jsonrpc: '2.0',\n      id: 1,\n      method: 'tools/call',\n      params: {\n        name: 'search_home_infra_knowledge',\n        arguments: { query, top_k: 4 }\n      }\n    }\n  }\n}];"
+      },
+      "id": "wf04-prep",
+      "name": "Prepare Timeline & Check Idempotency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf04-gen",
+              "leftValue": "={{ $json.should_generate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf04-if-gen",
+      "name": "Should Generate Draft?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1520,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, workflow: 'wf04IncidentPostmortemDraft', status: $json.skip_reason, issue_number: $json.issue_number, issue_url: $json.issue_url || null }) }}",
+        "options": {}
+      },
+      "id": "wf04-resp-skip",
+      "name": "Respond (Skipped)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://infra-rag-mcp:8080/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.rag_payload) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf04-rag",
+      "name": "Search Related Design Docs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-infra-rag-mcp",
+          "name": "Infra RAG MCP Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Prepare Timeline & Check Idempotency').first().json;\nconst ragResp = $input.first().json;\nconst ragText = ragResp?.result?.content?.[0]?.text || '{}';\n\nlet sources = [];\ntry {\n  const parsed = JSON.parse(ragText);\n  sources = [...new Set((parsed.results || []).map(r => r.source_path))];\n} catch (e) {}\n\nconst durationText = ctx.duration_minutes !== null ? `${ctx.duration_minutes} 分` : '算出不可';\nconst prompt = [\n  'あなたは自宅インフラ（example-user/home-infra-sanitized）の SRE / ポストモーテム作成担当です。',\n  '以下の復旧済みインシデント Issue 記録と関連設計書を基に、簡潔で実務的な日本語のポストモーテム下書きを作成してください。',\n  '必ず確認済みの事実と未検証の推定を明確に分け、秘密情報は一切含めないでください。',\n  '',\n  '出力構成:',\n  '### 1. 事象サマリと影響範囲',\n  '### 2. タイムライン',\n  '### 3. 推定根本原因（事実と推定の分離）',\n  '### 4. 再発防止・改善アクション案（監視しきい値・Ansible・設計書更新の観点で 3 点以内）',\n  '### 5. 参照した設計書・決定記録',\n  '',\n  `【対象 Issue】#${ctx.issue_number} ${ctx.issue_title}`,\n  `【継続時間】${durationText}（作成: ${ctx.created_at} / クローズ: ${ctx.closed_at || '未クローズ'}）`,\n  `【タイムライン】\\n${ctx.timeline_text}`,\n  `【Issue 本文抜粋】\\n${ctx.issue_body_excerpt}`,\n  `【関連設計書 RAG】\\n${ragText.slice(0, 2600)}`\n].join('\\n');\n\nreturn [{\n  json: {\n    sources,\n    ai_payload: {\n      model: 'preview/DeepSeek-V4.1-Flash-1017',\n      temperature: 0.2,\n      max_tokens: 2400,\n      messages: [\n        { role: 'system', content: '事実のみを根拠にし、推測箇所は推定と明記して簡潔なポストモーテム下書きを作成してください。' },\n        { role: 'user', content: prompt }\n      ]\n    }\n  }\n}];"
+      },
+      "id": "wf04-build-ai",
+      "name": "Build Postmortem Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ai.sakura.ad.jp/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ai_payload) }}",
+        "options": {
+          "timeout": 45000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf04-ai",
+      "name": "Sakura AI Postmortem Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-sakura-ai",
+          "name": "Sakura AI Engine Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Prepare Timeline & Check Idempotency').first().json;\nconst promptCtx = $('Build Postmortem Prompt').first().json;\nconst aiResp = $input.first().json;\nconst aiBody = aiResp?.body || aiResp;\nconst aiStatus = aiResp?.statusCode ?? 200;\nconst rawDraft = aiBody?.choices?.[0]?.message?.content;\nconst draft = (rawDraft && String(rawDraft).trim())\n  ? String(rawDraft).trim()\n  : `ポストモーテム下書きの生成に失敗しました（HTTP ${aiStatus}）。Issue 履歴から手動で振り返りを作成してください。`;\n\nconst durationText = ctx.duration_minutes !== null ? `${ctx.duration_minutes} 分` : '算出不可';\nconst commentBody = [\n  ctx.marker,\n  '',\n  '## ポストモーテム下書き（n8n WF04 自動生成）',\n  '',\n  `- 継続時間目安: **${durationText}**`,\n  `- 収集コメント数: ${ctx.comment_count} 件`,\n  '',\n  draft,\n  '',\n  '_※ 本コメントは n8n WF04 による自動生成の下書きです。実機ログと照合のうえ必要に応じて設計書・決定記録へ反映してください。_'\n].join('\\n');\n\nreturn [{\n  json: {\n    dry_run: ctx.dry_run,\n    issue_number: ctx.issue_number,\n    issue_url: ctx.issue_url,\n    issue_title: ctx.issue_title,\n    duration_minutes: ctx.duration_minutes,\n    sources: promptCtx.sources,\n    draft,\n    comment_payload: { body: commentBody }\n  }\n}];"
+      },
+      "id": "wf04-format",
+      "name": "Format Postmortem Comment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf04-dry",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf04-if-dry",
+      "name": "Postmortem Dry Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, workflow: 'wf04IncidentPostmortemDraft', dry_run: true, status: 'dry_run', issue_number: $json.issue_number, issue_url: $json.issue_url, duration_minutes: $json.duration_minutes, sources: $json.sources, draft: $json.draft }) }}",
+        "options": {}
+      },
+      "id": "wf04-resp-dry",
+      "name": "Respond (Dry Run)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2880,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $json.issue_number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf04"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.comment_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf04-gh-post",
+      "name": "Post Postmortem Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        240
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const fmt = $('Format Postmortem Comment').first().json;\nconst postResp = $input.first().json;\nconst ok = postResp?.statusCode === 201;\nconst status = ok ? 'posted' : `post_error_${postResp?.statusCode ?? 'unknown'}`;\nconst commentUrl = postResp?.body?.html_url || fmt.issue_url;\nconst durationText = fmt.duration_minutes !== null ? `${fmt.duration_minutes} 分` : '算出不可';\nconst discordContent = [\n  `**[n8n WF04 Postmortem Draft]** Issue #${fmt.issue_number}`,\n  `**対象**: ${fmt.issue_title}`,\n  `**継続時間目安**: ${durationText} / **状態**: ${ok ? '下書き追記完了' : status}`,\n  `**リンク**: ${commentUrl}`\n].join('\\n');\n\nreturn [{\n  json: {\n    ok,\n    status,\n    issue_number: fmt.issue_number,\n    issue_url: fmt.issue_url,\n    comment_url: commentUrl,\n    duration_minutes: fmt.duration_minutes,\n    sources: fmt.sources,\n    discord_content: discordContent\n  }\n}];"
+      },
+      "id": "wf04-format-discord",
+      "name": "Format Postmortem Discord",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.discord_content }}",
+        "options": {}
+      },
+      "id": "wf04-discord",
+      "name": "Send Discord Postmortem Notice",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        3320,
+        240
+      ],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "cred-discord-webhook",
+          "name": "Home Infra Discord Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: $('Format Postmortem Discord').first().json.ok, workflow: 'wf04IncidentPostmortemDraft', status: $('Format Postmortem Discord').first().json.status, issue_number: $('Format Postmortem Discord').first().json.issue_number, issue_url: $('Format Postmortem Discord').first().json.issue_url, comment_url: $('Format Postmortem Discord').first().json.comment_url, duration_minutes: $('Format Postmortem Discord').first().json.duration_minutes, sources: $('Format Postmortem Discord').first().json.sources }) }}",
+        "options": {}
+      },
+      "id": "wf04-resp-posted",
+      "name": "Respond (Posted)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3540,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Postmortem Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Postmortem Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Postmortem Request": {
+      "main": [
+        [
+          {
+            "node": "Valid Issue Number?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Issue Number?": {
+      "main": [
+        [
+          {
+            "node": "Fetch GitHub Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond (Invalid)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch GitHub Issue": {
+      "main": [
+        [
+          {
+            "node": "Fetch GitHub Issue Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch GitHub Issue Comments": {
+      "main": [
+        [
+          {
+            "node": "Prepare Timeline & Check Idempotency",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Timeline & Check Idempotency": {
+      "main": [
+        [
+          {
+            "node": "Should Generate Draft?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Generate Draft?": {
+      "main": [
+        [
+          {
+            "node": "Search Related Design Docs",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond (Skipped)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Related Design Docs": {
+      "main": [
+        [
+          {
+            "node": "Build Postmortem Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Postmortem Prompt": {
+      "main": [
+        [
+          {
+            "node": "Sakura AI Postmortem Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sakura AI Postmortem Draft": {
+      "main": [
+        [
+          {
+            "node": "Format Postmortem Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Postmortem Comment": {
+      "main": [
+        [
+          {
+            "node": "Postmortem Dry Run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postmortem Dry Run?": {
+      "main": [
+        [
+          {
+            "node": "Respond (Dry Run)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post Postmortem Comment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Postmortem Comment": {
+      "main": [
+        [
+          {
+            "node": "Format Postmortem Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Postmortem Discord": {
+      "main": [
+        [
+          {
+            "node": "Send Discord Postmortem Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Discord Postmortem Notice": {
+      "main": [
+        [
+          {
+            "node": "Respond (Posted)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tokyo",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  }
+}

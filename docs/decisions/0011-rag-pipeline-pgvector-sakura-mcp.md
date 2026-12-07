@@ -18,7 +18,7 @@ Step 1 の Infra 統制・可視化データ基盤（`stacks/data-platform/`）�
 
 - **追加課金ゼロ（0 円）かつ国内完結 ZDR**：無料枠超過時に自動課金が発生せず、設計書・運用メタデータが国外へ学習転用されないこと
 - **OpenCode の 5 層隔離を維持**：`opencode` から `infra-dwh-postgres` および Phase 1 各 DB への到達経路を一切作らず、参照先も `rag.*` / `mart.*` の `SELECT` のみに厳格限定すること
-- **データガバナンスと定量品質保証**：個人情報を含む別リポジトリ や `.env` を絶対に取り込まない許可リスト方式とし、万一の秘密情報・PII 混入を同期前マスク＋評価時全件スキャンで二重遮断し、検索品質（`Hit@3` / `MRR@5`）を日次で自動記録・監視できること
+- **データガバナンスと定量品質保証**：`infra-admin/private-sensitive-repo` や `.env` を絶対に取り込まない許可リスト方式とし、万一の秘密情報・PII 混入を同期前マスク＋評価時全件スキャンで二重遮断し、検索品質（`Hit@3` / `MRR@5`）を日次で自動記録・監視できること
 - **省リソース**：`ubuntu-desktop`（12 GB RAM）上の追加常駐メモリを最小限（実測 `32.5 MiB`）に抑えること
 
 ## 理由
@@ -37,5 +37,5 @@ Step 1 の Infra 統制・可視化データ基盤（`stacks/data-platform/`）�
 ## 注意
 
 - **`multilingual-e5-large` の 512 トークン上限**：日本語・Markdown 表はトークン密度が高いため、`sync_rag.py` は見出し単位＋最大 500 文字（行単位分割）でチャンク化し、`search_lib.py` 側でも 650 文字の安全上限を設けている
-- **許可リストの厳守**：取り込み対象は `example-user/home-infra-sanitized` の `README.md`・`docs/*.md`・`docs/decisions/*.md` と Step 1 `mart.*` 集計カードのみに固定する。個人情報を含む別リポジトリ や `.env`、秘密情報を含むファイルは絶対に追加しない
+- **許可リストの厳守**：取り込み対象は `example-user/home-infra-sanitized` の `README.md`・`docs/*.md`・`docs/decisions/*.md` と Step 1 `mart.*` 集計カードのみに固定する。`infra-admin/private-sensitive-repo` や `.env`、秘密情報を含むファイルは絶対に追加しない
 - **トークン共有の管理**：`RAG_MCP_TOKEN` はホスト上の `stacks/data-platform/.env` と `stacks/opencode/.env`（ともに `chmod 600`・git 管理外）でのみ管理し、ローテーション時は両ファイルを同時更新する

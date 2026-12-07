@@ -9,3 +9,4 @@
 45 2 1 * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/backup/backup_fileserver.py --check >> {{ infra_home }}/.local/state/infra-backup/cron-fileserver.log 2>&1
 {% endif %}
 0 2 * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/repolica/run_repolica.py >> {{ infra_home }}/.local/state/repolica/cron.log 2>&1
+*/5 * * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/status/build_infra_status.py >> {{ infra_home }}/.local/state/portal/infra-cron.log 2>&1

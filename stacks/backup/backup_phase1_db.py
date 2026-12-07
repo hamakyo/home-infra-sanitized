@@ -48,13 +48,12 @@ HOST_ETC_FILES = (
     "/etc/apt/apt.conf.d/52unattended-upgrades-local",
     "/etc/avahi/services/samba.service",
     "/etc/fstab",
-    "/etc/modprobe.d/usb-ssd-disable-uas.conf",
     "/etc/samba/smb.conf",
     "/etc/ssh/sshd_config.d/10-hardening.conf",
     "/etc/sysctl.d/99-tailscale-nonlocal-bind.conf",
+    "/etc/sysctl.d/99-vm-swappiness.conf",
     "/etc/systemd/system/docker.service.d/10-after-tailscaled.conf",
     "/etc/systemd/system/smbd.service.d/10-after-tailscaled.conf",
-    "/etc/udev/rules.d/99-usb-ssd-no-autosuspend.rules",
     "/etc/zabbix/zabbix_agent2.d/10-home-infra.conf",
 )
 
@@ -581,7 +580,7 @@ def main() -> int:
         record["snapshot_id"] = snapshot_id
 
         if not args.no_prune:
-            keep_daily = cfg.get("KEEP_DAILY", "7")
+            keep_daily = cfg.get("KEEP_DAILY", "14")
             keep_weekly = cfg.get("KEEP_WEEKLY", "4")
             keep_monthly = cfg.get("KEEP_MONTHLY", "12")
             prune_proc = run_restic(

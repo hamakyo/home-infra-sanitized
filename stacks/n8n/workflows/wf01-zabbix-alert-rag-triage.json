@@ -1,6 +1,6 @@
 {
   "id": "wf01ZabbixRagTriage",
-  "name": "WF01: Zabbix 障害トリアージ（RAG 検索＋AI 要約＋Discord 通知）",
+  "name": "WF01: Zabbix 障害トリアージ（RAG＋AI 要約＋GitHub Issue＋Discord）",
   "active": false,
   "nodes": [
     {
@@ -16,8 +16,8 @@
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
-        220,
-        300
+        180,
+        360
       ],
       "webhookId": "wf01-zabbix-triage",
       "credentials": {
@@ -29,125 +29,15 @@
     },
     {
       "parameters": {
-        "jsCode": "const raw = $input.first().json;\nconst body = raw.body || raw;\nconst host = String(body.host || 'ubuntu-desktop').trim();\nconst problem = String(body.problem || body.trigger || 'Unknown alert').trim();\nconst severity = String(body.severity || 'Warning').trim();\nconst dryRun = body.dry_run === true || String(body.dry_run || '').toLowerCase() === 'true';\nconst query = `${host} ${problem} 設計 対処 手順`;\nreturn [{\n  json: {\n    host,\n    problem,\n    severity,\n    dry_run: dryRun,\n    rag_payload: {\n      jsonrpc: '2.0',\n      id: 1,\n      method: 'tools/call',\n      params: {\n        name: 'search_home_infra_knowledge',\n        arguments: { query, top_k: 4 }\n      }\n    },\n    snapshot_payload: {\n      jsonrpc: '2.0',\n      id: 2,\n      method: 'tools/call',\n      params: {\n        name: 'get_infra_governance_snapshot',\n        arguments: {}\n      }\n    }\n  }\n}];"
+        "jsCode": "const raw = $input.first().json;\nconst body = raw.body || raw;\nconst host = String(body.host || 'ubuntu-desktop').trim();\nconst problem = String(body.problem || body.trigger || 'Unknown alert').trim();\nconst severity = String(body.severity || 'Warning').trim();\nconst nseverity = String(body.nseverity ?? '').trim();\nconst eventId = String(body.event_id || '').trim();\nconst triggerId = String(body.trigger_id || '').trim();\nconst eventValue = String(body.event_value ?? '1').trim();\nconst eventStatus = String(body.event_status || (eventValue === '0' ? 'RESOLVED' : 'PROBLEM')).trim().toUpperCase();\nconst isRecovery = eventValue === '0' || eventStatus === 'RESOLVED' || eventStatus === 'OK';\nconst eventTime = String(body.event_time || '').trim();\nconst recoveryTime = String(body.recovery_time || '').trim();\nconst opdata = String(body.opdata || '').trim();\nconst zabbixUrl = String(body.zabbix_url || 'https://zabbix.home.example.com').replace(/\\/+$/, '');\nconst dryRun = body.dry_run === true || String(body.dry_run || '').toLowerCase() === 'true';\nconst skipGithub = body.skip_github === true || String(body.skip_github || '').toLowerCase() === 'true';\nconst forcePostmortem = body.force_postmortem === true || String(body.force_postmortem || '').toLowerCase() === 'true';\n\nconst dedupeKey = triggerId\n  ? `zbx-trigger:${triggerId}`\n  : `zbx-alert:${host}:${problem.slice(0, 80)}`;\nconst dedupeMarker = `<!-- ${dedupeKey} -->`;\nconst problemUrl = (triggerId && eventId)\n  ? `${zabbixUrl}/tr_events.php?triggerid=${encodeURIComponent(triggerId)}&eventid=${encodeURIComponent(eventId)}`\n  : zabbixUrl;\nconst query = `${host} ${problem} 設計 対処 手順`;\n\nreturn [{\n  json: {\n    host,\n    problem,\n    severity,\n    nseverity,\n    event_id: eventId,\n    trigger_id: triggerId,\n    event_value: eventValue,\n    event_status: eventStatus,\n    is_recovery: isRecovery,\n    event_time: eventTime,\n    recovery_time: recoveryTime,\n    opdata,\n    zabbix_url: zabbixUrl,\n    problem_url: problemUrl,\n    dry_run: dryRun,\n    skip_github: skipGithub,\n    force_postmortem: forcePostmortem,\n    dedupe_key: dedupeKey,\n    dedupe_marker: dedupeMarker,\n    rag_payload: {\n      jsonrpc: '2.0',\n      id: 1,\n      method: 'tools/call',\n      params: {\n        name: 'search_home_infra_knowledge',\n        arguments: { query, top_k: 4 }\n      }\n    },\n    snapshot_payload: {\n      jsonrpc: '2.0',\n      id: 2,\n      method: 'tools/call',\n      params: {\n        name: 'get_infra_governance_snapshot',\n        arguments: {}\n      }\n    }\n  }\n}];"
       },
-      "id": "wf01-prep",
-      "name": "Prepare MCP Payloads",
+      "id": "wf01-parse",
+      "name": "Parse Zabbix Event",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        440,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "http://infra-rag-mcp:8080/mcp",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.rag_payload) }}",
-        "options": {
-          "timeout": 25000
-        }
-      },
-      "id": "wf01-rag",
-      "name": "Search Home-Infra RAG",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        660,
-        300
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "cred-infra-rag-mcp",
-          "name": "Infra RAG MCP Bearer"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "http://infra-rag-mcp:8080/mcp",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Prepare MCP Payloads').first().json.snapshot_payload) }}",
-        "options": {
-          "timeout": 25000
-        }
-      },
-      "id": "wf01-snap",
-      "name": "Get Live Governance Snapshot",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        880,
-        300
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "cred-infra-rag-mcp",
-          "name": "Infra RAG MCP Bearer"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "jsCode": "const prep = $('Prepare MCP Payloads').first().json;\nconst ragResp = $('Search Home-Infra RAG').first().json;\nconst snapResp = $('Get Live Governance Snapshot').first().json;\n\nconst ragText = ragResp?.result?.content?.[0]?.text || '{}';\nconst snapText = snapResp?.result?.content?.[0]?.text || '{}';\n\nlet sources = [];\ntry {\n  const parsed = JSON.parse(ragText);\n  sources = [...new Set((parsed.results || []).map(r => r.source_path))];\n} catch (e) {}\n\nconst prompt = [\n  'あなたは自宅インフラ（example-user/home-infra-sanitized）の障害一次トリアージ担当です。',\n  '以下のアラート、設計書 RAG 検索結果、最新ガバナンススナップショットを基に、日本語で簡潔に回答してください。',\n  '出力形式:',\n  '1) 推定原因（1〜2行）',\n  '2) 初動確認コマンド・手順（箇条書き 3 点以内）',\n  '3) 参照した設計書パス',\n  '',\n  `【アラート】ホスト: ${prep.host} / 深刻度: ${prep.severity} / 内容: ${prep.problem}`,\n  `【RAG 検索結果】\\n${ragText.slice(0, 3200)}`,\n  `【最新スナップショット】\\n${snapText.slice(0, 1400)}`\n].join('\\n');\n\nreturn [{\n  json: {\n    host: prep.host,\n    problem: prep.problem,\n    severity: prep.severity,\n    dry_run: prep.dry_run,\n    sources,\n    ai_payload: {\n      model: 'preview/DeepSeek-V4.1-Flash-1017',\n      temperature: 0.2,\n      max_tokens: 2500,\n      messages: [\n        { role: 'system', content: '事実のみに基づき、秘密情報を出力せず簡潔にトリアージ案を作成してください。' },\n        { role: 'user', content: prompt }\n      ]\n    }\n  }\n}];"
-      },
-      "id": "wf01-build-ai",
-      "name": "Build Sakura AI Prompt",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1100,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "https://api.ai.sakura.ad.jp/v1/chat/completions",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.ai_payload) }}",
-        "options": {
-          "timeout": 45000
-        }
-      },
-      "id": "wf01-ai",
-      "name": "Sakura AI Triage Summary",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1320,
-        300
-      ],
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "cred-sakura-ai",
-          "name": "Sakura AI Engine Bearer"
-        }
-      }
-    },
-    {
-      "parameters": {
-        "jsCode": "const ctx = $('Build Sakura AI Prompt').first().json;\nconst ai = $input.first().json;\nconst summary = (ai?.choices?.[0]?.message?.content || 'AI要約を取得できませんでした').trim();\nconst header = `🚨 **[n8n RAG Triage] ${ctx.severity}** | \\`${ctx.host}\\`\\n**障害**: ${ctx.problem}\\n`;\nconst discordContent = (header + '\\n' + summary).slice(0, 1900);\nreturn [{\n  json: {\n    ok: true,\n    workflow: 'wf01ZabbixRagTriage',\n    host: ctx.host,\n    problem: ctx.problem,\n    severity: ctx.severity,\n    dry_run: ctx.dry_run,\n    sources: ctx.sources,\n    summary,\n    discord_content: discordContent\n  }\n}];"
-      },
-      "id": "wf01-format",
-      "name": "Format Triage Report",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        1540,
-        300
+        400,
+        360
       ]
     },
     {
@@ -161,9 +51,9 @@
           },
           "conditions": [
             {
-              "id": "cond-not-dry-run",
-              "leftValue": "={{ $json.dry_run }}",
-              "rightValue": false,
+              "id": "cond-is-recovery",
+              "leftValue": "={{ $json.is_recovery }}",
+              "rightValue": true,
               "operator": {
                 "type": "boolean",
                 "operation": "equals"
@@ -174,13 +64,429 @@
         },
         "options": {}
       },
-      "id": "wf01-if",
-      "name": "Notify Discord?",
+      "id": "wf01-is-recovery",
+      "name": "Is Recovery Event?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1760,
-        300
+        620,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://infra-rag-mcp:8080/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.rag_payload) }}",
+        "options": {
+          "timeout": 25000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-rag",
+      "name": "Search Home-Infra RAG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        860,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-infra-rag-mcp",
+          "name": "Infra RAG MCP Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://infra-rag-mcp:8080/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Parse Zabbix Event').first().json.snapshot_payload) }}",
+        "options": {
+          "timeout": 25000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-snap",
+      "name": "Get Live Governance Snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1080,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-infra-rag-mcp",
+          "name": "Infra RAG MCP Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('Parse Zabbix Event').first().json;\nconst ragResp = $('Search Home-Infra RAG').first().json;\nconst snapResp = $('Get Live Governance Snapshot').first().json;\n\nconst ragText = ragResp?.result?.content?.[0]?.text || '{}';\nconst snapText = snapResp?.result?.content?.[0]?.text || '{}';\n\nlet sources = [];\ntry {\n  const parsed = JSON.parse(ragText);\n  sources = [...new Set((parsed.results || []).map(r => r.source_path))];\n} catch (e) {}\n\nconst prompt = [\n  'あなたは自宅インフラ（example-user/home-infra-sanitized）の障害一次トリアージ担当です。',\n  '以下のアラート、設計書 RAG 検索結果、最新ガバナンススナップショットを基に、日本語で簡潔に回答してください。',\n  '出力形式:',\n  '1) 推定原因（1〜2行）',\n  '2) 初動確認コマンド・手順（箇条書き 3 点以内）',\n  '3) 参照した設計書パス',\n  '',\n  `【アラート】ホスト: ${evt.host} / 深刻度: ${evt.severity} / 内容: ${evt.problem}`,\n  evt.opdata ? `【現在値】${evt.opdata}` : '',\n  evt.event_id ? `【イベントID】${evt.event_id} / トリガーID: ${evt.trigger_id}` : '',\n  `【RAG 検索結果】\\n${ragText.slice(0, 3200)}`,\n  `【最新スナップショット】\\n${snapText.slice(0, 1400)}`\n].filter(Boolean).join('\\n');\n\nreturn [{\n  json: {\n    sources,\n    ai_payload: {\n      model: 'preview/DeepSeek-V4.1-Flash-1017',\n      temperature: 0.2,\n      max_tokens: 2500,\n      messages: [\n        { role: 'system', content: '事実のみに基づき、秘密情報を出力せず簡潔にトリアージ案を作成してください。' },\n        { role: 'user', content: prompt }\n      ]\n    }\n  }\n}];"
+      },
+      "id": "wf01-build-ai",
+      "name": "Build Sakura AI Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ai.sakura.ad.jp/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ai_payload) }}",
+        "options": {
+          "timeout": 45000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-ai",
+      "name": "Sakura AI Triage Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-sakura-ai",
+          "name": "Sakura AI Engine Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('Parse Zabbix Event').first().json;\nconst ctx = $('Build Sakura AI Prompt').first().json;\nconst aiResp = $input.first().json;\nconst aiBody = aiResp?.body || aiResp;\nconst aiStatus = aiResp?.statusCode ?? 200;\nconst rawSummary = aiBody?.choices?.[0]?.message?.content;\nconst summary = (rawSummary && String(rawSummary).trim())\n  ? String(rawSummary).trim()\n  : `AI 要約を取得できませんでした（HTTP ${aiStatus}）。Zabbix と設計書を直接確認してください。`;\n\nconst issueTitle = `[Incident][${evt.severity}] ${evt.host}: ${evt.problem}`.slice(0, 200);\nconst sourcesMd = (ctx.sources && ctx.sources.length > 0)\n  ? ctx.sources.map(s => `- \\`${s}\\``).join('\\n')\n  : '- 該当なし';\n\nconst issueBody = [\n  evt.dedupe_marker,\n  '',\n  '## アラート概要',\n  '',\n  '| 項目 | 内容 |',\n  '| --- | --- |',\n  `| ホスト | \\`${evt.host}\\` |`,\n  `| 深刻度 | ${evt.severity} |`,\n  `| 障害内容 | ${evt.problem} |`,\n  `| トリガー ID | ${evt.trigger_id || '未指定'} |`,\n  `| イベント ID | ${evt.event_id || '未指定'} |`,\n  `| 発生時刻 | ${evt.event_time || '未指定'} |`,\n  `| 現在値（OPDATA） | ${evt.opdata || 'なし'} |`,\n  `| Zabbix | ${evt.problem_url} |`,\n  '',\n  '## AI 一次トリアージ（n8n WF01）',\n  '',\n  summary,\n  '',\n  '## 参照した設計書（RAG）',\n  '',\n  sourcesMd,\n  '',\n  '_この Issue は Zabbix 障害アラートから n8n WF01 が自動起票しました。復旧イベント受信時に自動クローズされます。_'\n].join('\\n');\n\nconst recurrenceComment = [\n  '### 再発 / 追加アラート受信（重複抑止）',\n  '',\n  `- イベント ID: ${evt.event_id || '未指定'}`,\n  `- 発生時刻: ${evt.event_time || '未指定'}`,\n  `- 現在値（OPDATA）: ${evt.opdata || 'なし'}`,\n  `- Zabbix: ${evt.problem_url}`,\n  '',\n  '#### AI 一次トリアージ要約',\n  '',\n  summary\n].join('\\n');\n\nreturn [{\n  json: {\n    ok: true,\n    workflow: 'wf01ZabbixRagTriage',\n    host: evt.host,\n    problem: evt.problem,\n    severity: evt.severity,\n    event_id: evt.event_id,\n    trigger_id: evt.trigger_id,\n    problem_url: evt.problem_url,\n    dry_run: evt.dry_run,\n    skip_github: evt.skip_github,\n    dedupe_key: evt.dedupe_key,\n    dedupe_marker: evt.dedupe_marker,\n    sources: ctx.sources,\n    summary,\n    issue_title: issueTitle,\n    issue_body: issueBody,\n    recurrence_comment: recurrenceComment\n  }\n}];"
+      },
+      "id": "wf01-format",
+      "name": "Format Triage Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-problem-dry-run",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf01-if-dry",
+      "name": "Problem Dry Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1960,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, mode: 'problem', notified: false, dry_run: true, dedupe_key: $json.dedupe_key, host: $json.host, problem: $json.problem, severity: $json.severity, issue_title: $json.issue_title, sources: $json.sources, summary: $json.summary }) }}",
+        "options": {}
+      },
+      "id": "wf01-resp-dry",
+      "name": "Respond (Dry Run)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2200,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/example-user/home-infra-sanitized/issues?state=open&labels=incident&per_page=50",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf01"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-gh-list-prob",
+      "name": "List Open Incident Issues (Problem)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const report = $('Format Triage Report').first().json;\nconst ghResp = $input.first().json;\nconst statusCode = ghResp?.statusCode ?? 0;\nconst body = ghResp?.body;\n\nif (report.skip_github) {\n  return [{ json: { gh_action: 'skip', gh_status: 'skipped_by_request', existing_issue_number: null, existing_issue_url: null } }];\n}\n\nif (statusCode === 401 || statusCode === 403) {\n  return [{ json: { gh_action: 'skip', gh_status: 'unconfigured_or_forbidden', existing_issue_number: null, existing_issue_url: null } }];\n}\n\nif (statusCode !== 200 || !Array.isArray(body)) {\n  return [{ json: { gh_action: 'skip', gh_status: `list_error_${statusCode}`, existing_issue_number: null, existing_issue_url: null } }];\n}\n\nconst existing = body.find(item => !item.pull_request && typeof item.body === 'string' && item.body.includes(report.dedupe_marker));\nif (existing) {\n  return [{\n    json: {\n      gh_action: 'comment',\n      gh_status: 'pending_comment',\n      existing_issue_number: existing.number,\n      existing_issue_url: existing.html_url,\n      comment_payload: { body: report.recurrence_comment }\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    gh_action: 'create',\n    gh_status: 'pending_create',\n    existing_issue_number: null,\n    existing_issue_url: null,\n    create_payload: {\n      title: report.issue_title,\n      body: report.issue_body,\n      labels: ['incident', 'automated-triage']\n    }\n  }\n}];"
+      },
+      "id": "wf01-gh-decide-prob",
+      "name": "Decide GitHub Action (Problem)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-gh-create",
+              "leftValue": "={{ $json.gh_action }}",
+              "rightValue": "create",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf01-if-create",
+      "name": "Should Create Issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/example-user/home-infra-sanitized/issues",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.create_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-gh-create",
+      "name": "Create GitHub Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        140
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-gh-comment",
+              "leftValue": "={{ $json.gh_action }}",
+              "rightValue": "comment",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf01-if-comment",
+      "name": "Should Comment Issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $json.existing_issue_number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.comment_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-gh-comment-prob",
+      "name": "Comment GitHub Issue (Problem)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const report = $('Format Triage Report').first().json;\nconst decision = $('Decide GitHub Action (Problem)').first().json;\nconst res = $input.first().json;\n\nlet githubStatus = decision.gh_status;\nlet issueNumber = decision.existing_issue_number;\nlet issueUrl = decision.existing_issue_url;\n\nif (decision.gh_action === 'create') {\n  if (res?.statusCode === 201 && res?.body?.number) {\n    githubStatus = 'created';\n    issueNumber = res.body.number;\n    issueUrl = res.body.html_url;\n  } else {\n    githubStatus = `create_error_${res?.statusCode ?? 'unknown'}`;\n  }\n} else if (decision.gh_action === 'comment') {\n  if (res?.statusCode === 201) {\n    githubStatus = 'deduped_commented';\n  } else {\n    githubStatus = `comment_error_${res?.statusCode ?? 'unknown'}`;\n  }\n}\n\nlet issueLine = '';\nif (githubStatus === 'created' && issueUrl) {\n  issueLine = `**GitHub Issue**: #${issueNumber}（新規起票） ${issueUrl}\\n`;\n} else if (githubStatus === 'deduped_commented' && issueUrl) {\n  issueLine = `**GitHub Issue**: #${issueNumber}（重複抑止・追記） ${issueUrl}\\n`;\n} else if (githubStatus === 'unconfigured_or_forbidden') {\n  issueLine = '**GitHub Issue**: 未連携（`GITHUB_ISSUES_TOKEN` 未設定または権限不足）\\n';\n} else if (githubStatus !== 'skipped_by_request') {\n  issueLine = `**GitHub Issue**: 連携失敗（${githubStatus}）\\n`;\n}\n\nconst header = `**[n8n RAG Triage] ${report.severity}** | \\`${report.host}\\`\\n**障害**: ${report.problem}\\n${issueLine}`;\nconst discordContent = (header + '\\n' + report.summary).slice(0, 1900);\n\nreturn [{\n  json: {\n    ok: true,\n    mode: 'problem',\n    host: report.host,\n    problem: report.problem,\n    severity: report.severity,\n    sources: report.sources,\n    summary: report.summary,\n    github_status: githubStatus,\n    issue_number: issueNumber,\n    issue_url: issueUrl,\n    discord_content: discordContent\n  }\n}];"
+      },
+      "id": "wf01-discord-prep-prob",
+      "name": "Build Final Discord (Problem)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        260
       ]
     },
     {
@@ -194,8 +500,8 @@
       "type": "n8n-nodes-base.discord",
       "typeVersion": 2,
       "position": [
-        1980,
-        200
+        3580,
+        260
       ],
       "credentials": {
         "discordWebhookApi": {
@@ -207,7 +513,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, notified: true, host: $('Format Triage Report').first().json.host, sources: $('Format Triage Report').first().json.sources, summary: $('Format Triage Report').first().json.summary }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, mode: 'problem', notified: true, github_status: $('Build Final Discord (Problem)').first().json.github_status, issue_number: $('Build Final Discord (Problem)').first().json.issue_number, issue_url: $('Build Final Discord (Problem)').first().json.issue_url, host: $('Build Final Discord (Problem)').first().json.host, sources: $('Build Final Discord (Problem)').first().json.sources, summary: $('Build Final Discord (Problem)').first().json.summary }) }}",
         "options": {}
       },
       "id": "wf01-resp-notify",
@@ -215,23 +521,398 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        2200,
-        200
+        3800,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-rec-dry-run",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf01-if-rec-dry",
+      "name": "Recovery Dry Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        860,
+        560
       ]
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true, notified: false, dry_run: true, host: $json.host, sources: $json.sources, summary: $json.summary }) }}",
+        "responseBody": "={{ JSON.stringify({ ok: true, mode: 'recovery', notified: false, dry_run: true, dedupe_key: $json.dedupe_key, host: $json.host, problem: $json.problem }) }}",
         "options": {}
       },
-      "id": "wf01-resp-dry",
-      "name": "Respond (Dry Run)",
+      "id": "wf01-resp-rec-dry",
+      "name": "Respond (Recovery Dry Run)",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1980,
-        400
+        1100,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/example-user/home-infra-sanitized/issues?state=open&labels=incident&per_page=50",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf01"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-gh-list-rec",
+      "name": "List Open Incident Issues (Recovery)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        640
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('Parse Zabbix Event').first().json;\nconst ghResp = $input.first().json;\nconst statusCode = ghResp?.statusCode ?? 0;\nconst body = ghResp?.body;\n\nif (evt.skip_github) {\n  return [{ json: { should_close: false, github_status: 'skipped_by_request', issue_number: null, issue_url: null } }];\n}\n\nif (statusCode === 401 || statusCode === 403) {\n  return [{ json: { should_close: false, github_status: 'unconfigured_or_forbidden', issue_number: null, issue_url: null } }];\n}\n\nif (statusCode !== 200 || !Array.isArray(body)) {\n  return [{ json: { should_close: false, github_status: `list_error_${statusCode}`, issue_number: null, issue_url: null } }];\n}\n\nconst existing = body.find(item => !item.pull_request && typeof item.body === 'string' && item.body.includes(evt.dedupe_marker));\nif (!existing) {\n  return [{ json: { should_close: false, github_status: 'no_open_issue', issue_number: null, issue_url: null } }];\n}\n\nconst closeComment = [\n  '### Zabbix 復旧検知（自動クローズ）',\n  '',\n  `- ホスト: \\`${evt.host}\\``,\n  `- 障害内容: ${evt.problem}`,\n  `- 復旧時刻: ${evt.recovery_time || evt.event_time || '未指定'}`,\n  `- イベント ID: ${evt.event_id || '未指定'}`,\n  `- Zabbix: ${evt.problem_url}`\n].join('\\n');\n\nreturn [{\n  json: {\n    should_close: true,\n    github_status: 'pending_close',\n    issue_number: existing.number,\n    issue_url: existing.html_url,\n    comment_payload: { body: closeComment },\n    close_payload: { state: 'closed', state_reason: 'completed' }\n  }\n}];"
+      },
+      "id": "wf01-gh-find-rec",
+      "name": "Find Matching Issue (Recovery)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-should-close",
+              "leftValue": "={{ $json.should_close }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf01-if-close",
+      "name": "Should Close Issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $json.issue_number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.comment_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-gh-comment-rec",
+      "name": "Comment Recovery on Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        560
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $('Find Matching Issue (Recovery)').first().json.issue_number }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Find Matching Issue (Recovery)').first().json.close_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-gh-close",
+      "name": "Close GitHub Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        560
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('Parse Zabbix Event').first().json;\nconst found = $('Find Matching Issue (Recovery)').first().json;\nconst closeResp = $input.first().json;\nconst closedOk = closeResp?.statusCode === 200;\nconst githubStatus = closedOk ? 'closed' : `close_error_${closeResp?.statusCode ?? 'unknown'}`;\nconst sevLower = String(evt.severity || '').toLowerCase();\nconst nsev = Number(evt.nseverity || 0);\nconst triggerWf04 = closedOk && (evt.force_postmortem === true || nsev >= 3 || ['average', 'high', 'disaster'].includes(sevLower));\nconst discordContent = [\n  `**[n8n Incident Resolved]** | \\`${evt.host}\\``,\n  `**障害**: ${evt.problem}`,\n  `**GitHub Issue**: #${found.issue_number}（${closedOk ? '自動クローズ完了' : githubStatus}） ${found.issue_url}`\n].join('\\n');\n\nreturn [{\n  json: {\n    ok: true,\n    mode: 'recovery',\n    github_status: githubStatus,\n    issue_number: found.issue_number,\n    issue_url: found.issue_url,\n    trigger_wf04: triggerWf04,\n    wf04_payload: {\n      issue_number: found.issue_number,\n      host: evt.host,\n      problem: evt.problem,\n      severity: evt.severity,\n      recovery_time: evt.recovery_time || evt.event_time || '',\n      dry_run: false\n    },\n    discord_content: discordContent\n  }\n}];"
+      },
+      "id": "wf01-format-rec",
+      "name": "Format Recovery Discord",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.discord_content }}",
+        "options": {}
+      },
+      "id": "wf01-discord-rec",
+      "name": "Send Discord Recovery",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        560
+      ],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "cred-discord-webhook",
+          "name": "Home Infra Discord Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, mode: 'recovery', notified: true, github_status: $('Format Recovery Discord').first().json.github_status, issue_number: $('Format Recovery Discord').first().json.issue_number, issue_url: $('Format Recovery Discord').first().json.issue_url, postmortem_status: 'skipped_below_average' }) }}",
+        "options": {}
+      },
+      "id": "wf01-resp-rec-closed",
+      "name": "Respond (Recovery Closed)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2900,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, mode: 'recovery', notified: false, github_status: $json.github_status, issue_number: null }) }}",
+        "options": {}
+      },
+      "id": "wf01-resp-rec-noop",
+      "name": "Respond (Recovery No-Op)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1780,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-trigger-wf04",
+              "leftValue": "={{ $('Format Recovery Discord').first().json.trigger_wf04 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf01-if-wf04",
+      "name": "Trigger WF04?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2660,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:5678/webhook/incident-postmortem",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Format Recovery Discord').first().json.wf04_payload) }}",
+        "options": {
+          "timeout": 55000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf01-call-wf04",
+      "name": "Call WF04 Postmortem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2900,
+        480
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-n8n-webhook",
+          "name": "n8n Webhook Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, mode: 'recovery', notified: true, github_status: $('Format Recovery Discord').first().json.github_status, issue_number: $('Format Recovery Discord').first().json.issue_number, issue_url: $('Format Recovery Discord').first().json.issue_url, postmortem_status: $json.body?.status || ($json.statusCode === 200 ? 'triggered' : 'error_' + $json.statusCode) }) }}",
+        "options": {}
+      },
+      "id": "wf01-resp-rec-wf04",
+      "name": "Respond (Recovery Closed + WF04)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3140,
+        480
       ]
     }
   ],
@@ -240,15 +921,33 @@
       "main": [
         [
           {
-            "node": "Prepare MCP Payloads",
+            "node": "Parse Zabbix Event",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare MCP Payloads": {
+    "Parse Zabbix Event": {
       "main": [
+        [
+          {
+            "node": "Is Recovery Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Recovery Event?": {
+      "main": [
+        [
+          {
+            "node": "Recovery Dry Run?",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Search Home-Infra RAG",
@@ -306,25 +1005,116 @@
       "main": [
         [
           {
-            "node": "Notify Discord?",
+            "node": "Problem Dry Run?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Notify Discord?": {
+    "Problem Dry Run?": {
       "main": [
         [
           {
-            "node": "Send Discord Triage",
+            "node": "Respond (Dry Run)",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Respond (Dry Run)",
+            "node": "List Open Incident Issues (Problem)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Open Incident Issues (Problem)": {
+      "main": [
+        [
+          {
+            "node": "Decide GitHub Action (Problem)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide GitHub Action (Problem)": {
+      "main": [
+        [
+          {
+            "node": "Should Create Issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Create Issue?": {
+      "main": [
+        [
+          {
+            "node": "Create GitHub Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Should Comment Issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create GitHub Issue": {
+      "main": [
+        [
+          {
+            "node": "Build Final Discord (Problem)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Comment Issue?": {
+      "main": [
+        [
+          {
+            "node": "Comment GitHub Issue (Problem)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Final Discord (Problem)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comment GitHub Issue (Problem)": {
+      "main": [
+        [
+          {
+            "node": "Build Final Discord (Problem)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Final Discord (Problem)": {
+      "main": [
+        [
+          {
+            "node": "Send Discord Triage",
             "type": "main",
             "index": 0
           }
@@ -336,6 +1126,137 @@
         [
           {
             "node": "Respond (Notified)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recovery Dry Run?": {
+      "main": [
+        [
+          {
+            "node": "Respond (Recovery Dry Run)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "List Open Incident Issues (Recovery)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Open Incident Issues (Recovery)": {
+      "main": [
+        [
+          {
+            "node": "Find Matching Issue (Recovery)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Matching Issue (Recovery)": {
+      "main": [
+        [
+          {
+            "node": "Should Close Issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Close Issue?": {
+      "main": [
+        [
+          {
+            "node": "Comment Recovery on Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond (Recovery No-Op)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comment Recovery on Issue": {
+      "main": [
+        [
+          {
+            "node": "Close GitHub Issue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close GitHub Issue": {
+      "main": [
+        [
+          {
+            "node": "Format Recovery Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Recovery Discord": {
+      "main": [
+        [
+          {
+            "node": "Send Discord Recovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Discord Recovery": {
+      "main": [
+        [
+          {
+            "node": "Trigger WF04?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger WF04?": {
+      "main": [
+        [
+          {
+            "node": "Call WF04 Postmortem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond (Recovery Closed)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call WF04 Postmortem": {
+      "main": [
+        [
+          {
+            "node": "Respond (Recovery Closed + WF04)",
             "type": "main",
             "index": 0
           }

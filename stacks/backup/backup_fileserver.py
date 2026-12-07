@@ -214,7 +214,7 @@ def main() -> int:
         record["snapshot_id"] = snapshot_id
 
         if not args.no_prune:
-            keep_daily = fs_cfg.get("KEEP_DAILY", "7")
+            keep_daily = fs_cfg.get("KEEP_DAILY", "14")
             keep_weekly = fs_cfg.get("KEEP_WEEKLY", "4")
             keep_monthly = fs_cfg.get("KEEP_MONTHLY", "12")
             prune_proc = run_restic(

@@ -163,9 +163,20 @@ services:
       RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-multilingual-e5-large}
       HOME_INFRA_REPO_DIR: /repo-home-infra
       BACKUP_RUNS_DIR: /backup-runs
+      FILESERVER_BACKUP_RUNS_DIR: /fileserver-backup-runs
+      REPOLICA_RUNS_DIR: /repolica-runs
+      OPENCODE_JOBS_DIR: /opencode-jobs
+      DWH_RUNS_DIR: /dwh-runs
       N8N_RO_PASSWORD: ${N8N_RO_PASSWORD:-}
+      GITHUB_ANALYTICS_TOKEN: ${GITHUB_ANALYTICS_TOKEN:-}
+      GITHUB_ANALYTICS_OWNER: ${GITHUB_ANALYTICS_OWNER:-infra-admin}
+      GITHUB_EXCLUDE_REPOS: ${GITHUB_EXCLUDE_REPOS:-private-sensitive-repo}
     volumes:
       - /home/infra-admin/.local/state/infra-backup/runs:/backup-runs:ro
+      - /home/infra-admin/.local/state/infra-backup/runs-fileserver:/fileserver-backup-runs:ro
+      - /home/infra-admin/.local/state/repolica/runs:/repolica-runs:ro
+      - /home/infra-admin/.local/state/opencode-jobs:/opencode-jobs:ro
+      - /home/infra-admin/.local/state/infra-dwh/runs:/dwh-runs:ro
       - /home/infra-admin/dev/home-infra:/repo-home-infra:ro
       - /home/infra-admin/.local/state/infra-dwh/dlt:/tmp/dlt
     networks:

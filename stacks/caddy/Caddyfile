@@ -2,7 +2,19 @@
 	auto_https disable_redirects
 }
 
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		?X-Content-Type-Options "nosniff"
+		?X-Frame-Options "SAMEORIGIN"
+		?Referrer-Policy "strict-origin-when-cross-origin"
+		?Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+}
+
 *.home.example.com {
+	import security_headers
 	tls {
 		dns cloudflare {env.CF_API_TOKEN}
 		resolvers 1.1.1.1
@@ -30,7 +42,24 @@
 
 	@opencode host opencode.home.example.com
 	handle @opencode {
-		reverse_proxy opencode:4096
+		handle /outpost.goauthentik.io/* {
+			reverse_proxy http://authentik-server:9000
+		}
+
+		handle {
+			route {
+				forward_auth http://authentik-server:9000 {
+					uri /outpost.goauthentik.io/auth/caddy
+					copy_headers X-Authentik-Username X-Authentik-Groups X-Authentik-Entitlements X-Authentik-Email X-Authentik-Name X-Authentik-Uid X-Authentik-Jwt X-Authentik-Meta-Jwks X-Authentik-Meta-Outpost X-Authentik-Meta-Provider X-Authentik-Meta-App X-Authentik-Meta-Version
+					trusted_proxies private_ranges
+					header_up -Connection
+					header_up -Upgrade
+				}
+				reverse_proxy opencode:4096 {
+					flush_interval -1
+				}
+			}
+		}
 	}
 
 	@bi host bi.home.example.com
@@ -45,7 +74,7 @@
 		}
 
 		@n8n_bypass {
-			path /webhook/zabbix-triage /webhook/governance-digest /healthz
+			path /webhook/zabbix-triage /webhook/governance-digest /webhook/authentik-security /webhook/incident-postmortem /webhook/cve-triage /healthz
 		}
 		handle @n8n_bypass {
 			reverse_proxy n8n:5678 {
@@ -68,6 +97,7 @@
 			}
 		}
 	}
+
 
 	handle {
 		abort

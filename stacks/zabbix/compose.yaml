@@ -3,6 +3,16 @@ services:
     image: postgres:16-alpine
     container_name: zabbix-postgres
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-zabbix}
       POSTGRES_USER: ${POSTGRES_USER:-zabbix}
@@ -23,6 +33,9 @@ services:
     container_name: zabbix-server
     restart: unless-stopped
     init: true
+    # /usr/sbin/fping relies on setuid + cap_net_raw=ep for ICMP checks, so no-new-privileges is omitted here.
+    cap_drop:
+      - ALL
     cap_add:
       - NET_RAW
     depends_on:
@@ -43,6 +56,10 @@ services:
     image: zabbix/zabbix-web-nginx-pgsql:alpine-8.0-latest
     container_name: zabbix-web
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       zabbix-postgres:
         condition: service_healthy
@@ -74,6 +91,10 @@ services:
     image: zabbix/zabbix-agent2:alpine-8.0-latest
     container_name: zabbix-agent2
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - zabbix-server
     environment:

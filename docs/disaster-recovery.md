@@ -1,6 +1,6 @@
 # 障害復旧手順書（Disaster Recovery Runbook）
 
-状態： 構築済み（B2 `verify` フェーズ実機検証済み）
+状態： 構築済み（B2 Object Lock 14 日 Governance 下で `verify` 実機検証済み）
 
 `ubuntu-desktop` 本体が物理故障・OS 破損した際に、別の Ubuntu 24.04 LTS マシンへ GitHub（コード＋Ansible）と Backblaze B2（暗号化 DB 7 本・`.env` 11 個・ホスト設定・重要ファイル）から自宅基盤一式を復旧する手順。
 
@@ -20,7 +20,7 @@
 2. **Ansible で OS 土台を一括構築**（ハードニング・Docker・Zabbix Agent・`restic`・cron）
 3. **B2 からスナップショット取得＆`.env` 11 個復元**（新 Tailscale IP を `CADDY_BIND_IP` / `ZBX_BIND_IP` へ自動同期）
 4. **DB 7 本＋NetBox メディア自動復元＆全 8 スタック起動**（PostgreSQL 最小権限ロール再付与込み）
-5. **外部 3 点の切替**（Cloudflare DNS・`gh` CLI 認証・任意で USB SSD マウント）
+5. **外部 3 点の切替**（Cloudflare DNS・`gh` CLI 認証・任意で暫定ファイルサーバー復元）
 6. **ヘルスチェック＆一時ファイル削除**
 7. **旧故障ノードの整理**（Tailscale 管理画面）
 
@@ -58,7 +58,7 @@ uvx --from ansible-core ansible-playbook site.yml \
   --ask-become-pass
 ```
 
-※ USB SSD（暫定ファイルサーバー）も引き継ぐ場合は `host_fileserver_enabled=true` とする。
+※ 暫定ファイルサーバーも引き継ぐ場合は `host_fileserver_enabled=true` とする。
 
 この 1 コマンドで次がすべて完了する：
 - `Asia/Tokyo`・SSH 鍵限定・UFW・`unattended-upgrades`（`03:00` 自動再起動）・`ip_nonlocal_bind`・`multi-user.target`
@@ -121,8 +121,7 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY RESTIC_PASSWORD RESTIC_REPOSITORY
    gh auth setup-git
    ```
 3. **暫定ファイルサーバー（必要な場合のみ）**：
-   - 無事な USB SSD を繋ぎ替える場合は `sudo bash ~/dev/home-infra/stacks/fileserver/setup_host.sh` を実行（既存 `ext4` ラベル `home-files` は消去せず自動マウント＋Samba ユーザー再設定）
-   - USB SSD 自体も破損して新品へ交換した場合は、フォーマット後に `/mnt/files/important` を B2 から復元する：
+   - 新マシンで `sudo bash ~/dev/home-infra/stacks/fileserver/setup_host.sh` を実行して 50 GB ループバック `ext4`（`/mnt/files`）と Samba ユーザーを作成したあと、`/mnt/files/important` を B2 から復元する：
      ```bash
      python3 ~/dev/home-infra/stacks/backup/run_restic.py --fileserver restore latest --target /tmp/restore-fileserver
      ```
@@ -148,6 +147,11 @@ python3 ~/dev/home-infra/stacks/backup/backup_phase1_db.py --dry-run
 
 - Tailscale 管理画面から故障した旧ノードを削除する
 - Zabbix / Fleet のホスト一覧で旧ノードが重複していれば整理する
+
+## ランサムウェア・誤削除時の B2 巻き戻し（Object Lock）
+
+- `backup-home-infra-example` バケットは **Object Lock（`Governance`・`14` 日）** と **Lifecycle（非現行バージョン `15` 日保持）** で保護されており、`ubuntu-desktop` 上の Application Key にはリテンション解除権限がない（Issue #7）。
+- 万一ホスト侵害により `restic forget --prune` や S3 削除が走っても、`14` 日以内のロック中バージョンは B2 上に hidden 状態で残る。復旧時は 2FA 保護された B2 Web コンソールから Delete Marker を除去（またはロック中バージョンを復元）したうえで本ランブックを実行する。
 
 ## 定期的な復旧検証（実機で確認済み）
 

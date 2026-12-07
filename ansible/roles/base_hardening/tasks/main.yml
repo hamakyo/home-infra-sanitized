@@ -120,6 +120,15 @@
     mode: "0644"
   notify: Apply sysctl settings
 
+- name: Tune vm.swappiness to reduce idle swap-out on Linux host
+  ansible.builtin.template:
+    src: 99-vm-swappiness.conf.j2
+    dest: /etc/sysctl.d/99-vm-swappiness.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply sysctl settings
+
 - name: Deploy NetworkManager dispatcher tuning for Intel e1000e NIC (EEE/TSO/GSO off)
   ansible.builtin.template:
     src: 99-eno1-e1000e-tuning.j2
@@ -144,11 +153,17 @@
     - systemd_default_target.stdout | trim != "multi-user.target"
   changed_when: true
 
-- name: Disable gnome-remote-desktop when present
+- name: Disable gnome-remote-desktop and unused CUPS printing services when headless
   ansible.builtin.systemd:
-    name: gnome-remote-desktop.service
+    name: "{{ item }}"
     enabled: false
     state: stopped
+  loop:
+    - gnome-remote-desktop.service
+    - cups-browsed.service
+    - cups.service
+    - cups.socket
+    - cups.path
   failed_when: false
   when: infra_headless_target | bool
 
@@ -171,6 +186,16 @@
     - "allow in on tailscale0 to any port 10051 proto tcp comment 'Zabbix Trapper Tailscale'"
   register: ufw_rule_res
   changed_when: "'Skipping adding existing rule' not in ufw_rule_res.stdout"
+
+- name: Remove legacy RDP 3389/tcp UFW allow rules when headless
+  ansible.builtin.command: "ufw delete {{ item }}"
+  loop:
+    - "allow in on tailscale0 to any port 3389 proto tcp"
+    - "allow in on {{ host_lan_interface }} from {{ host_lan_cidr }} to any port 3389 proto tcp"
+  register: ufw_rdp_del
+  failed_when: false
+  changed_when: "'Rule deleted' in ufw_rdp_del.stdout"
+  when: infra_headless_target | bool
 
 - name: Check UFW status
   ansible.builtin.command: ufw status

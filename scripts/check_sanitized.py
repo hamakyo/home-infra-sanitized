@@ -48,7 +48,7 @@ RULES: list[tuple[str, re.Pattern[str]]] = [
     ),
     (
         "mac_address",
-        re.compile(r"\b(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\b"),
+        re.compile(r"(?<![A-Za-z0-9_-])(?!02[-:]00[-:]00[-:]00[-:]00[-:]04(?![A-Za-z0-9_-]))(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![A-Za-z0-9_-])"),
     ),
     (
         "serial_number_literal",
@@ -118,8 +118,10 @@ def scan_line(
         # Line-level allowlist only for regex pattern definitions inside redact.py
         if rel == REDACT_DEF_FILE and rule_name in REDACT_REGEX_RULES and "re.compile(" in line:
             continue
-        # Line-level allowlist only for MCP specification protocol version constant
+        # Line-level allowlist only for MCP protocol version and GitHub REST API version constants
         if rel == MCP_PROTOCOL_FILE and rule_name == "operational_date" and "PROTOCOL_VERSION" in line:
+            continue
+        if rule_name == "operational_date" and "2022-11-28" in line and ("GitHub-Api-Version" in line or "X-GitHub-Api-Version" in line or "value" in line):
             continue
         m = pattern.search(line)
         if m:
@@ -131,6 +133,8 @@ def main() -> int:
 
     if (ROOT / "docs" / "audits").exists():
         violations.append("docs/audits/ directory must not exist in sanitized repository")
+    if (ROOT / "stacks" / "portal").exists() or (ROOT / "docs" / "portal-design.md").exists():
+        violations.append("personal ledger portal files must not exist in sanitized repository")
 
     decisions_dir = ROOT / "docs" / "decisions"
     if decisions_dir.exists():
@@ -158,6 +162,8 @@ def main() -> int:
             continue
         if suffix_lower == ".png":
             inspect_png(path, rel, violations)
+            continue
+        if suffix_lower == ".wav" and rel == "stacks/echo-dashboard/web/silence.wav":
             continue
         if rel in SKIP_FILES:
             continue

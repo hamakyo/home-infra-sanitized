@@ -5,8 +5,13 @@ services:
       dockerfile: Dockerfile
     container_name: caddy
     restart: unless-stopped
+    cap_drop:
+      - ALL
     cap_add:
+      - NET_BIND_SERVICE
       - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "${CADDY_BIND_IP:-100.64.0.10}:443:443"
       - "${CADDY_BIND_IP:-100.64.0.10}:443:443/udp"

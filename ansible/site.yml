@@ -20,7 +20,7 @@
       become: false
       tags: [backup, cron]
 
-    - role: fileserver_usb
+    - role: fileserver
       become: true
       when: host_fileserver_enabled | default(false) | bool
       tags: [fileserver]

@@ -6,22 +6,16 @@
       - avahi-daemon
     state: present
 
-- name: Deploy USB SSD UAS-disable modprobe quirk
-  ansible.builtin.template:
-    src: usb-ssd-disable-uas.conf.j2
-    dest: /etc/modprobe.d/usb-ssd-disable-uas.conf
-    owner: root
-    group: root
-    mode: "0644"
-  notify: Update initramfs for usb-storage quirk
+- name: Ensure legacy USB SSD UAS-disable modprobe quirk is absent
+  ansible.builtin.file:
+    path: /etc/modprobe.d/usb-ssd-disable-uas.conf
+    state: absent
+  notify: Update initramfs after usb-storage quirk removal
 
-- name: Deploy USB SSD autosuspend disable and max_sectors_kb udev rule
-  ansible.builtin.template:
-    src: 99-usb-ssd-no-autosuspend.rules.j2
-    dest: /etc/udev/rules.d/99-usb-ssd-no-autosuspend.rules
-    owner: root
-    group: root
-    mode: "0644"
+- name: Ensure legacy USB SSD udev rule is absent
+  ansible.builtin.file:
+    path: /etc/udev/rules.d/99-usb-ssd-no-autosuspend.rules
+    state: absent
   notify: Reload udev rules
 
 - name: Deploy hardened smb.conf from repository

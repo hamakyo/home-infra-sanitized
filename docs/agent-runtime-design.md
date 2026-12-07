@@ -1,6 +1,6 @@
 # 隔離 AI エージェント実行基盤の設計（OpenCode）
 
-状態： 構築済み（Step 1〜3 完了：`ubuntu-desktop` で OpenCode 1.19.6 隔離コンテナ・対話利用・読み取り専用定時ジョブ 3 本が稼働中）
+状態： 構築済み（更新：`ubuntu-desktop` で OpenCode 1.19.6 隔離コンテナ・Authentik Forward Auth＋MFA 保護 Web UI・読み取り専用定時ジョブ 3 本・RAG MCP 連携が稼働中）
 
 `ubuntu-desktop` 上で既存の管理基盤（Caddy・Zabbix・NetBox・Fleet Free・Authentik）と安全に同居させながら、夜間バッチや調査・リポジトリ補助を回すための隔離 AI エージェント実行基盤の設計。選定経緯と落とした案は [隔離された常駐 AI エージェントのランタイムに opencode serve / opencode run を選んだ](decisions/0008-agent-runtime-opencode.md) を参照。
 
@@ -18,7 +18,7 @@ OpenCode はコーディング・シェル実行ハーネスとして使い、�
 
 | モード | 実行方式 | 用途 | 権限モデル（`opencode.json`） |
 | --- | --- | --- | --- |
-| **対話モード** | `macOS ノート PC`（macOS）・`workstation-01`（Windows）から Tailscale 経由で `opencode serve` へ `opencode attach` 等で接続 | リポジトリ調査、設定差分・Ansible 下書き、手動検証 | `read` は許可、`edit` / `bash` は原則 `ask`（都度承認）、危険コマンド・`*.env` は `deny` |
+| **対話モード** | `macOS ノート PC`（macOS）・`workstation-01`（Windows）から Tailscale 経由で `https://opencode.home.example.com`（Authentik Forward Auth＋MFA 保護 Web UI）へ接続 | リポジトリ調査、設定差分・Ansible 下書き、手動検証 | `read` は許可、`edit` / `bash` は原則 `ask`（都度承認）、危険コマンド・`*.env` は `deny` |
 | **夜間バッチモード** | ホスト側タイマー等から `opencode run --format json` を起動 | 監視・台帳の読み取り要約、定期チェック、レポート生成 | `read` / `glob` / `grep` と許可済み読み取りコマンドのみ `allow`、`edit` / `rm` / `git push` / `*.env` は `deny` |
 | **通知・定期起動（外側）** | systemd timer + 薄いラッパースクリプト | 実行回数上限・タイムアウト制御、終了コード記録、Discord Webhook 通知 | LLM を持たない決定論的処理のみ |
 
@@ -44,7 +44,7 @@ OpenCode はデフォルトのファイル操作・シェル実行能力が強�
 
 ### 2. ネットワークと入口の制限
 - **入口の統一（Caddy + Tailscale 閉域）**：生ポート `4096` はホスト側へ直接公開せず、既存の Caddy リバースプロキシ配下 **`https://opencode.home.example.com`**（Tailscale 閉域・`*.home.example.com` ワイルドカード TLS）に集約する。`macOS ノート PC`・`workstation-01` の双方から同じ URL で到達できる
-- **認証**：**`OPENCODE_SERVER_PASSWORD`**（HTTP Basic 認証）を必須化する（Authentik Forward Auth を前段に置くとブラウザ認証リダイレクトで CLI の `opencode attach` と干渉しやすいため、CLI 併用時は Tailscale 閉域＋Basic 認証を本線とする）
+- **認証**：**Authentik Embedded Outpost（Forward Auth `forward_single`＋MFA 強制）** で Web UI 窓口の全パスを保護する（`stacks/opencode/configure_authentik.py`・`stacks/caddy/Caddyfile`、切替・Issue #8）。未認証アクセスは `/global/health` を含めすべて `https://auth.home.example.com` へリダイレクトされ、コンテナ自体はホストポート無公開の専用 `opencode-proxy` 網内に閉じている（Web UI 専用運用とし、CLI `opencode attach` は前提にしない）
 - **専用ネットワーク分離**：Caddy と OpenCode だけを繋ぐ **`opencode-proxy`** と、Read-Only RAG MCP サーバー（`infra-rag-mcp`）だけを繋ぐ **`rag-mcp-net`** のみに所属させ、Zabbix・NetBox・Fleet・Authentik・`infra-dwh-postgres` の内部 DB ネットワークおよび `proxy` ネットワークから完全分離する
 
 ### 3. OpenCode 内部の権限ルール（`opencode.json`）
@@ -72,6 +72,7 @@ OpenCode はデフォルトのファイル操作・シェル実行能力が強�
    - **毎週日曜 `20:00 JST`**：[weekly_github_patrol.py](../stacks/opencode/jobs/weekly_github_patrol.py) — `example-user/home-infra-sanitized` の Open Issue / PR・直近 7 日コミット・`docs/` 状態の週次巡回要約 → Discord
 3. **Step 3（対話利用・運用定着）— 稼働中**：`https://opencode.home.example.com` 経由での対話接続を確認済み（Phase 2 の NAS 導入時に移設するか、`ubuntu-desktop` 側に隔離サンドボックスとして残すかは運用実績を見て判断する）
 4. **Step 4（ガバナンス付き Read-Only RAG MCP 連携）— 完了**：`stacks/opencode/compose.yaml` へ `rag-mcp-net` と `RAG_MCP_TOKEN`、`opencode.json` へリモート MCP `infra-rag`（`http://infra-rag-mcp:8080/mcp`・Bearer 認証・`infra-rag_*` 許可）を追加。`opencode` から `infra-dwh-postgres` への非到達（隔離維持）と、`opencode mcp list`（`infra-rag connected`）および `batch` エージェントからの出典付き知識検索・ライブ統制 KPI 取得を確認済み（詳細は [data-platform-design.md](data-platform-design.md)）
+5. **Step 5（Authentik Forward Auth＋MFA 統一）— 完了（確認・Issue #8）**：Basic 認証から Authentik Embedded Outpost（`stacks/opencode/configure_authentik.py`・`forward_single`）へ切り替え、全 7 Web 窓口を Authentik＋MFA へ統一した。未認証時の `302` リダイレクト（`/`・`/global/health`）・`infra-rag` MCP 接続・`daily_health.py --dry-run` の正常動作を確認済み
 
 ## 未決事項
 

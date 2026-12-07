@@ -1,0 +1,752 @@
+{
+  "id": "wf03AuthentikSecurityAudit",
+  "name": "WF03: Authentik セキュリティ監査リアルタイム検知（AI 判定＋GitHub Issue＋Discord）",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "authentik-security",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wf03-webhook",
+      "name": "Authentik Security Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        180,
+        300
+      ],
+      "webhookId": "wf03-authentik-security",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-n8n-webhook",
+          "name": "n8n Webhook Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst body = raw.body || raw;\nconst action = String(body.action || 'unknown').trim();\nconst username = String(body.username || body.event_user_username || body.user_username || 'unknown').trim();\nconst userEmail = String(body.user_email || body.event_user_email || '').trim();\nconst clientIp = String(body.client_ip || 'unknown').trim();\nconst app = String(body.app || '').trim();\nconst modelApp = String(body.model_app || '').trim();\nconst modelName = String(body.model_name || '').trim();\nconst modelLabel = String(body.model_label || '').trim();\nconst eventId = String(body.event_id || '').trim();\nconst created = String(body.created || new Date().toISOString()).trim();\nconst eventBody = String(body.body || '').trim().slice(0, 600);\nconst dryRun = body.dry_run === true || String(body.dry_run || '').toLowerCase() === 'true';\nconst skipGithub = body.skip_github === true || String(body.skip_github || '').toLowerCase() === 'true';\n\nlet riskLevel = 'low';\nlet riskReason = '一般監査イベント';\nif (action === 'suspicious_request') {\n  riskLevel = 'high';\n  riskReason = '不審リクエスト検知';\n} else if (action === 'impersonation_started') {\n  riskLevel = 'high';\n  riskReason = '管理者なりすまし操作';\n} else if (action === 'login' && username === 'akadmin') {\n  riskLevel = 'high';\n  riskReason = 'Break-glass ローカル管理者ログイン';\n} else if (action === 'model_deleted' && (modelApp.includes('authenticator') || ['group', 'token', 'user'].includes(modelName))) {\n  riskLevel = 'high';\n  riskReason = `重要認証オブジェクト削除 (${modelApp || modelName})`;\n} else if (action === 'secret_view' || action === 'secret_rotate') {\n  riskLevel = 'high';\n  riskReason = `シークレット操作 (${action})`;\n} else if (action === 'password_set') {\n  riskLevel = 'high';\n  riskReason = 'パスワード変更・リセット';\n} else if (action === 'login_failed') {\n  riskLevel = 'medium';\n  riskReason = 'ログイン失敗';\n} else if (action === 'user_write') {\n  riskLevel = 'medium';\n  riskReason = 'ユーザー属性・権限変更';\n}\n\nconst day = created.slice(0, 10) || new Date().toISOString().slice(0, 10);\nconst dedupeKey = `ak-sec:${action}:${username}:${day}`;\nconst dedupeMarker = `<!-- ${dedupeKey} -->`;\nconst shouldCreateIssue = riskLevel === 'high' && !skipGithub;\nconst query = `Authentik ${action} ${riskReason} セキュリティ 監査 対処`;\n\nreturn [{\n  json: {\n    event_id: eventId,\n    action,\n    username,\n    user_email: userEmail,\n    client_ip: clientIp,\n    app,\n    model_app: modelApp,\n    model_name: modelName,\n    model_label: modelLabel,\n    created,\n    event_body: eventBody,\n    risk_level: riskLevel,\n    risk_reason: riskReason,\n    should_create_issue: shouldCreateIssue,\n    dry_run: dryRun,\n    skip_github: skipGithub,\n    dedupe_key: dedupeKey,\n    dedupe_marker: dedupeMarker,\n    rag_payload: {\n      jsonrpc: '2.0',\n      id: 1,\n      method: 'tools/call',\n      params: {\n        name: 'search_home_infra_knowledge',\n        arguments: { query, top_k: 3 }\n      }\n    },\n    snapshot_payload: {\n      jsonrpc: '2.0',\n      id: 2,\n      method: 'tools/call',\n      params: {\n        name: 'get_infra_governance_snapshot',\n        arguments: {}\n      }\n    }\n  }\n}];"
+      },
+      "id": "wf03-parse",
+      "name": "Parse & Classify Authentik Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://infra-rag-mcp:8080/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.rag_payload) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf03-rag",
+      "name": "Search Security RAG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        620,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-infra-rag-mcp",
+          "name": "Infra RAG MCP Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://infra-rag-mcp:8080/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Parse & Classify Authentik Event').first().json.snapshot_payload) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf03-snap",
+      "name": "Get Governance Snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-infra-rag-mcp",
+          "name": "Infra RAG MCP Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('Parse & Classify Authentik Event').first().json;\nconst ragResp = $('Search Security RAG').first().json;\nconst snapResp = $('Get Governance Snapshot').first().json;\nconst ragText = ragResp?.result?.content?.[0]?.text || '{}';\nconst snapText = snapResp?.result?.content?.[0]?.text || '{}';\n\nlet sources = [];\ntry {\n  const parsed = JSON.parse(ragText);\n  sources = [...new Set((parsed.results || []).map(r => r.source_path))];\n} catch (e) {}\n\nconst prompt = [\n  'あなたは自宅インフラ（example-user/home-infra-sanitized）の ID・セキュリティ監査担当です。',\n  '以下の Authentik 監査イベント、関連設計書、最新統制スナップショットから、日本語で簡潔に初動評価を作成してください。',\n  '出力形式:',\n  '1) 想定リスクと影響（1〜2行）',\n  '2) 確認すべき項目・初動手順（箇条書き 3 点以内）',\n  '3) 参照した設計書パス',\n  '',\n  `【イベント】action=${evt.action} / risk=${evt.risk_level.toUpperCase()} (${evt.risk_reason}) / user=${evt.username} / ip=${evt.client_ip}`,\n  evt.model_name ? `【対象オブジェクト】${evt.model_app}.${evt.model_name} (${evt.model_label})` : '',\n  evt.event_body ? `【詳細】${evt.event_body}` : '',\n  `【RAG 検索結果】\\n${ragText.slice(0, 2600)}`,\n  `【最新スナップショット】\\n${snapText.slice(0, 1200)}`\n].filter(Boolean).join('\\n');\n\nreturn [{\n  json: {\n    sources,\n    ai_payload: {\n      model: 'preview/DeepSeek-V4.1-Flash-1017',\n      temperature: 0.2,\n      max_tokens: 1800,\n      messages: [\n        { role: 'system', content: '事実のみに基づき、秘密情報を出力せず簡潔にセキュリティ初動評価を作成してください。' },\n        { role: 'user', content: prompt }\n      ]\n    }\n  }\n}];"
+      },
+      "id": "wf03-build-ai",
+      "name": "Build Security AI Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.ai.sakura.ad.jp/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.ai_payload) }}",
+        "options": {
+          "timeout": 45000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf03-ai",
+      "name": "Sakura AI Security Triage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-sakura-ai",
+          "name": "Sakura AI Engine Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const evt = $('Parse & Classify Authentik Event').first().json;\nconst ctx = $('Build Security AI Prompt').first().json;\nconst aiResp = $input.first().json;\nconst aiBody = aiResp?.body || aiResp;\nconst aiStatus = aiResp?.statusCode ?? 200;\nconst rawSummary = aiBody?.choices?.[0]?.message?.content;\nconst summary = (rawSummary && String(rawSummary).trim())\n  ? String(rawSummary).trim()\n  : `AI 評価を取得できませんでした（HTTP ${aiStatus}）。Authentik のイベントログを直接確認してください。`;\n\nconst issueTitle = `[Security][${evt.risk_level.toUpperCase()}] Authentik ${evt.action} (${evt.username})`.slice(0, 200);\nconst sourcesMd = (ctx.sources && ctx.sources.length > 0)\n  ? ctx.sources.map(s => `- \\`${s}\\``).join('\\n')\n  : '- 該当なし';\n\nconst issueBody = [\n  evt.dedupe_marker,\n  '',\n  '## Authentik セキュリティ監査イベント',\n  '',\n  '| 項目 | 内容 |',\n  '| --- | --- |',\n  `| リスク判定 | **${evt.risk_level.toUpperCase()}**（${evt.risk_reason}） |`,\n  `| アクション | \\`${evt.action}\\` |`,\n  `| 対象ユーザー | \\`${evt.username}\\` |`,\n  `| クライアント IP | \\`${evt.client_ip}\\` |`,\n  `| 対象オブジェクト | ${evt.model_name ? `\\`${evt.model_app}.${evt.model_name}\\` (${evt.model_label})` : 'なし'} |`,\n  `| イベント UUID | \\`${evt.event_id || '未指定'}\\` |`,\n  `| 発生時刻 | ${evt.created} |`,\n  `| 管理画面 | https://auth.home.example.com/if/admin/#/events/log |`,\n  '',\n  '## AI セキュリティ初動評価（n8n WF03）',\n  '',\n  summary,\n  '',\n  '## 参照した設計書（RAG）',\n  '',\n  sourcesMd,\n  '',\n  '_この Issue は Authentik リアルタイム監査から n8n WF03 が自動起票しました。確認完了後に手動でクローズしてください。_'\n].join('\\n');\n\nconst recurrenceComment = [\n  '### 同日内の追加イベント検知（重複抑止）',\n  '',\n  `- イベント UUID: \\`${evt.event_id || '未指定'}\\``,\n  `- クライアント IP: \\`${evt.client_ip}\\``,\n  `- 発生時刻: ${evt.created}`,\n  '',\n  summary\n].join('\\n');\n\nreturn [{\n  json: {\n    ...evt,\n    sources: ctx.sources,\n    summary,\n    issue_title: issueTitle,\n    issue_body: issueBody,\n    recurrence_comment: recurrenceComment\n  }\n}];"
+      },
+      "id": "wf03-format",
+      "name": "Format Security Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf03-dry",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf03-if-dry",
+      "name": "Dry Run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, workflow: 'wf03AuthentikSecurityAudit', dry_run: true, notified: false, risk_level: $json.risk_level, risk_reason: $json.risk_reason, should_create_issue: $json.should_create_issue, dedupe_key: $json.dedupe_key, action: $json.action, username: $json.username, sources: $json.sources, summary: $json.summary }) }}",
+        "options": {}
+      },
+      "id": "wf03-resp-dry",
+      "name": "Respond (Dry Run)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1960,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf03-gh",
+              "leftValue": "={{ $json.should_create_issue }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf03-if-high",
+      "name": "High Risk (Sync Issue)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1960,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.github.com/repos/example-user/home-infra-sanitized/issues?state=open&labels=security&per_page=50",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf03"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf03-gh-list",
+      "name": "List Open Security Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        280
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const report = $('Format Security Report').first().json;\nconst ghResp = $input.first().json;\nconst statusCode = ghResp?.statusCode ?? 0;\nconst body = ghResp?.body;\n\nif (statusCode === 401 || statusCode === 403) {\n  return [{ json: { gh_action: 'skip', gh_status: 'unconfigured_or_forbidden', existing_issue_number: null, existing_issue_url: null } }];\n}\nif (statusCode !== 200 || !Array.isArray(body)) {\n  return [{ json: { gh_action: 'skip', gh_status: `list_error_${statusCode}`, existing_issue_number: null, existing_issue_url: null } }];\n}\n\nconst existing = body.find(item => !item.pull_request && typeof item.body === 'string' && item.body.includes(report.dedupe_marker));\nif (existing) {\n  return [{\n    json: {\n      gh_action: 'comment',\n      gh_status: 'pending_comment',\n      existing_issue_number: existing.number,\n      existing_issue_url: existing.html_url,\n      comment_payload: { body: report.recurrence_comment }\n    }\n  }];\n}\n\nreturn [{\n  json: {\n    gh_action: 'create',\n    gh_status: 'pending_create',\n    existing_issue_number: null,\n    existing_issue_url: null,\n    create_payload: {\n      title: report.issue_title,\n      body: report.issue_body,\n      labels: ['security', 'automated-triage']\n    }\n  }\n}];"
+      },
+      "id": "wf03-gh-decide",
+      "name": "Decide Security Issue Action",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf03-create",
+              "leftValue": "={{ $json.gh_action }}",
+              "rightValue": "create",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf03-if-create",
+      "name": "Create Security Issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        280
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/repos/example-user/home-infra-sanitized/issues",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf03"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.create_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf03-gh-create",
+      "name": "Create Security Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-wf03-comment",
+              "leftValue": "={{ $json.gh_action }}",
+              "rightValue": "comment",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "wf03-if-comment",
+      "name": "Comment Security Issue?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2880,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/example-user/home-infra-sanitized/issues/{{ $json.existing_issue_number }}/comments",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "home-infra-n8n-wf03"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.comment_payload) }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "wf03-gh-comment",
+      "name": "Comment Security Issue",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        280
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "cred-github-issues",
+          "name": "GitHub Home-Infra Issues Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const report = $('Format Security Report').first().json;\nconst res = $input.first().json;\n\nlet githubStatus = 'skipped_not_high_risk';\nlet issueNumber = null;\nlet issueUrl = null;\n\nif (report.should_create_issue) {\n  const decision = $('Decide Security Issue Action').first().json;\n  githubStatus = decision.gh_status;\n  issueNumber = decision.existing_issue_number;\n  issueUrl = decision.existing_issue_url;\n  if (decision.gh_action === 'create') {\n    if (res?.statusCode === 201 && res?.body?.number) {\n      githubStatus = 'created';\n      issueNumber = res.body.number;\n      issueUrl = res.body.html_url;\n    } else {\n      githubStatus = `create_error_${res?.statusCode ?? 'unknown'}`;\n    }\n  } else if (decision.gh_action === 'comment') {\n    if (res?.statusCode === 201) {\n      githubStatus = 'deduped_commented';\n    } else {\n      githubStatus = `comment_error_${res?.statusCode ?? 'unknown'}`;\n    }\n  }\n}\n\nlet issueLine = '';\nif (githubStatus === 'created' && issueUrl) {\n  issueLine = `**GitHub Issue**: #${issueNumber}（新規起票） ${issueUrl}\\n`;\n} else if (githubStatus === 'deduped_commented' && issueUrl) {\n  issueLine = `**GitHub Issue**: #${issueNumber}（同日重複抑止・追記） ${issueUrl}\\n`;\n} else if (githubStatus !== 'skipped_not_high_risk') {\n  issueLine = `**GitHub Issue**: ${githubStatus}\\n`;\n}\n\nconst header = `**[Authentik Security ${report.risk_level.toUpperCase()}]** \\`${report.action}\\` | user=\\`${report.username}\\` | ip=\\`${report.client_ip}\\`\\n**判定理由**: ${report.risk_reason}\\n${issueLine}`;\nconst discordContent = (header + '\\n' + report.summary).slice(0, 1900);\n\nreturn [{\n  json: {\n    ok: true,\n    workflow: 'wf03AuthentikSecurityAudit',\n    risk_level: report.risk_level,\n    risk_reason: report.risk_reason,\n    action: report.action,\n    username: report.username,\n    github_status: githubStatus,\n    issue_number: issueNumber,\n    issue_url: issueUrl,\n    sources: report.sources,\n    summary: report.summary,\n    discord_content: discordContent\n  }\n}];"
+      },
+      "id": "wf03-discord-prep",
+      "name": "Build Security Discord",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.discord_content }}",
+        "options": {}
+      },
+      "id": "wf03-discord",
+      "name": "Send Discord Security Alert",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        3580,
+        360
+      ],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "cred-discord-webhook",
+          "name": "Home Infra Discord Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, workflow: 'wf03AuthentikSecurityAudit', notified: true, risk_level: $('Build Security Discord').first().json.risk_level, action: $('Build Security Discord').first().json.action, username: $('Build Security Discord').first().json.username, github_status: $('Build Security Discord').first().json.github_status, issue_number: $('Build Security Discord').first().json.issue_number, issue_url: $('Build Security Discord').first().json.issue_url, sources: $('Build Security Discord').first().json.sources }) }}",
+        "options": {}
+      },
+      "id": "wf03-resp-done",
+      "name": "Respond (Notified)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3800,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "Authentik Security Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse & Classify Authentik Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Classify Authentik Event": {
+      "main": [
+        [
+          {
+            "node": "Search Security RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Security RAG": {
+      "main": [
+        [
+          {
+            "node": "Get Governance Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Governance Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Build Security AI Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Security AI Prompt": {
+      "main": [
+        [
+          {
+            "node": "Sakura AI Security Triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sakura AI Security Triage": {
+      "main": [
+        [
+          {
+            "node": "Format Security Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Security Report": {
+      "main": [
+        [
+          {
+            "node": "Dry Run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dry Run?": {
+      "main": [
+        [
+          {
+            "node": "Respond (Dry Run)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "High Risk (Sync Issue)?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High Risk (Sync Issue)?": {
+      "main": [
+        [
+          {
+            "node": "List Open Security Issues",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Security Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Open Security Issues": {
+      "main": [
+        [
+          {
+            "node": "Decide Security Issue Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide Security Issue Action": {
+      "main": [
+        [
+          {
+            "node": "Create Security Issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Security Issue?": {
+      "main": [
+        [
+          {
+            "node": "Create Security Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Comment Security Issue?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Security Issue": {
+      "main": [
+        [
+          {
+            "node": "Build Security Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comment Security Issue?": {
+      "main": [
+        [
+          {
+            "node": "Comment Security Issue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Security Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comment Security Issue": {
+      "main": [
+        [
+          {
+            "node": "Build Security Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Security Discord": {
+      "main": [
+        [
+          {
+            "node": "Send Discord Security Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Discord Security Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond (Notified)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Tokyo",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all"
+  }
+}

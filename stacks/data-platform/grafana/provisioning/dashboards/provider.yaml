@@ -6,7 +6,8 @@ providers:
     folder: Infra Governance
     type: file
     disableDeletion: true
-    editable: false
+    editable: true
+    allowUiUpdates: true
     updateIntervalSeconds: 60
     options:
       path: /etc/grafana/provisioning/dashboards/json

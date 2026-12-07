@@ -1,6 +1,6 @@
 # 自宅インフラ 統制・可視化データ基盤の設計（Infra Data & AI Hub）
 
-状態： 構築済み（Step 1〜Step 3 完了：`ubuntu-desktop` で稼働中）
+状態： 構築済み（Step 1〜Step 6 完了：`ubuntu-desktop` で稼働中）
 
 `ubuntu-desktop` 上で稼働中の Phase 1 管理基盤（Authentik・NetBox・Fleet Free・Zabbix・`restic` バックアップ）から運用・統制データを日次収集し、ツール間の資産・権限・脆弱性・バックアップ不整合を自動検知・可視化するデータ基盤の設計。
 
@@ -94,6 +94,10 @@ PostgreSQL の `infra_dwh` データベース内を 3 スキーマへ分離す�
 ### 4. バックアップ連携
 - 構築後、`infra-dwh-postgres` の `pg_dump` を `stacks/backup/backup_phase1_db.py` の退避対象へ組み込む（`mart` 定義と Grafana ダッシュボードは Git 正本、`raw` 履歴と Grafana 状態は日次 B2 退避で二重保全する）。
 
+### 5. ダッシュボードの UI 編集と Git 書き戻し（追加）
+- `stacks/data-platform/grafana/provisioning/dashboards/provider.yaml` で `editable: true` と `allowUiUpdates: true` を有効化し、全 8 ダッシュボードを Grafana UI からそのまま保存（PostgreSQL `grafana_app` へ永続化・日次 B2 退避対象）できる構成にしている
+- Provisioning 側 JSON を後から更新するとファイル側が DB 側を上書きする仕様のため、UI でレイアウト等を調整した結果を Git 正本へ反映したいときは `python3 stacks/data-platform/export_dashboards.py`（確認のみなら `--dry-run`、新規作成ダッシュボードも含める場合は `--include-new`）で `grafana/provisioning/dashboards/json/` へ書き戻してから commit & push する
+
 ## 段階構築計画（Step 1）
 
 1. **Step 1a（基盤と認証）— 完了**：[stacks/data-platform/](../stacks/data-platform/) に `infra-dwh-postgres`（`pgvector/pgvector:0.8.7-pg17-trixie`・`vector 0.8.7` 有効）と `infra-dwh-grafana`（`grafana/grafana-oss:12.4.3`）を構築し、Caddy（`https://bi.home.example.com`）・Authentik OIDC SSO（`infra-bi`）・専用読み取りサービスアカウント `data-ro`（GET `200` / POST `403`）・PostgreSQL ロール分離（`bi_reader` は `mart.*` のみ許可・`raw.*` は `permission denied`）を確認済み
@@ -119,7 +123,7 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
 
 1. **許可リスト方式のコーパス収集（`sync_rag.py`）**
    - 対象：`example-user/home-infra-sanitized` の `README.md`・`docs/*.md`・`docs/decisions/*.md`（計 24 文書）＋ Step 1 `mart.*` から生成するライブ運用サマリ 3 カード（資産 3 点突合・ID/MFA ポスチャー・バックアップ＆脆弱性サマリ）＝ 計 27 文書・331 チャンク
-   - 除外：個人情報を含む別リポジトリ、`.env`、HTML 図版、その他許可リスト外のファイルは一切取り込まない
+   - 除外：`infra-admin/private-sensitive-repo`、`.env`、HTML 図版、その他許可リスト外のファイルは一切取り込まない
    - チャンク分割：`multilingual-e5-large` の 512 トークン上限に収めるため、見出し階層（`[タイトル > H2 / H3]`）を保持しつつ最大 500 文字・行単位で分割
 2. **PII / 秘密情報マスクゲート（`redact.py`）**
    - 埋め込み生成前に決定論的正規表現で API キー・JWT・PEM 秘密鍵・Bearer トークン・メール・電話番号・パスワード代入文を自動マスクし、マスク件数を記録
@@ -137,6 +141,7 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
 - **MCP ツール（`infra-rag-mcp`・Streamable HTTP JSON-RPC 2.0）**：
   - `search_home_infra_knowledge(query, top_k=5, source_type?)`：出典パス・文書状態・見出し・スコア付きで RRF ハイブリッド検索結果を返却
   - `get_infra_governance_snapshot()`：Step 1 `mart.*` から最新の日次 KPI・資産突合・ID/MFA ポスチャー・バックアップ履歴・重要脆弱性サマリを返却
+  - `get_vulnerability_delta_report(limit=15, include_baseline=false)`（追加・Dependabot 統合）：`mart_vulnerability_delta`・`mart_vulnerable_software_delta`・`mart_vulnerable_software_by_source`・`mart_github_dependabot_delta`・`mart_github_dependabot_by_repo` から端末側および GitHub Dependabot の前日比差分を返却（`WF05`・隔離 OpenCode 共通）
   - OpenCode 側検証：`opencode mcp list` で `infra-rag connected` を確認し、`opencode run --agent batch` から両ツールを自動呼び出しして出典付き回答（UGREEN DXP4800 Plus 選定理由＋ライブ MFA カバレッジ `100.0%` 等）を取得できることを実機確認済み
 - **Grafana Provisioning ダッシュボード**：`Infra RAG Governance & Retrieval Quality`（`uid: infra-rag-governance-v1`・9 パネル：インデックス文書/チャンク数・`Hit@1` / `Hit@3` / `MRR@5`・漏洩件数・評価トレンド・質問別ランキング・文書一覧）を `https://bi.home.example.com` へ自動配備
 - **Zabbix Trapper 監視（計 9 アイテム・4 トリガー）**：Step 1 の 5 アイテムに加え、`infra.rag.status` / `infra.rag.chunks` / `infra.rag.hit_at_3` / `infra.rag.leakage` と 2 トリガー（同期・評価異常、および秘密情報漏洩検知または `Hit@3 < 80%`）を追加し、`processed: 9; failed: 0` を確認済み
@@ -151,16 +156,25 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
 | 項目 | 構成・実測 |
 | --- | --- |
 | **コンテナ** | `n8n`（`n8nio/n8n:2.48.7`・非 root `1000:1000`・`cap_drop: [ALL]`・`mem_limit: 768m` / 実測 `386 MiB`・`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`） |
-| **HTTPS＆認証** | `https://n8n.home.example.com`（Caddy ＋ **`authentik-server` 内蔵 Embedded Outpost `forward_auth`** で MFA 保護・無認証時 `302` 確認済み。`forward_auth` バイパスは `/webhook/zabbix-triage`・`/webhook/governance-digest` の固定パスのみに限定し `X-Webhook-Token` Header Auth 必須・無認証時 `403` 確認済み） |
+| **HTTPS＆認証** | `https://n8n.home.example.com`（Caddy ＋ **`authentik-server` 内蔵 Embedded Outpost `forward_auth`** で MFA 保護・無認証時 `302` 確認済み。`forward_auth` バイパスは `/webhook/zabbix-triage`・`/webhook/governance-digest`・`/webhook/authentik-security`・`/webhook/incident-postmortem`・`/webhook/cve-triage` の固定パスのみに限定し `X-Webhook-Token` Header Auth 必須・無認証時 `403` 確認済み） |
 | **DB 隔離** | `infra-dwh-postgres` 内に専用 DB **`n8n_app`**・専用ロール `n8n_app`（`infra_dwh` / `grafana_app` への `CONNECT` 拒否確認済み）と、`infra-dwh-pipeline` 専用読み取りロール **`n8n_ro`**（`workflow_entity` / `execution_entity` のみ `SELECT` 可、`credentials_entity` / `execution_data` は `permission denied` 確認済み） |
 | **バックアップ** | `stacks/backup/backup_phase1_db.py` に `n8n_app` を追加（`pg_dump` 745 KB 検証済み）。ワークフロー JSON は `stacks/n8n/workflows/` で Git 管理、API 鍵類は `N8N_ENCRYPTION_KEY` で DB 暗号化保存 |
 
 ### 配備済みワークフロー（`stacks/n8n/workflows/`）
 
-1. **`WF01: Zabbix 障害トリアージ`（`wf01-zabbix-alert-rag-triage.json`）**
-   - `POST /webhook/zabbix-triage`（`X-Webhook-Token` 必須）→ `infra-rag-mcp`（`search_home_infra_knowledge` ＋ `get_infra_governance_snapshot`）→ さくらの AI Engine（`preview/DeepSeek-V4.1-Flash-1017`）で原因推定・初動コマンド・出典設計書パスを要約 → Discord 通知（`dry_run: true` で非通知テスト可。想定削減工数 `15 分/回`）
+1. **`WF01: Zabbix 障害トリアージ`（`wf01-zabbix-alert-rag-triage.json`・<sample-date> Zabbix 実アラート接続＆GitHub Issue 連携拡張）**
+   - Zabbix 専用アクション（`actionid: 7`・`n8n WF01 Triage` メディア）から発生（`event_value=1`）・復旧（`event_value=0`）を `POST /webhook/zabbix-triage`（`X-Webhook-Token` 必須）へ実送信（[決定記録](decisions/0019-zabbix-n8n-wf01-github-incident-sync.md)）
+   - **発生時**：`infra-rag-mcp`（`search_home_infra_knowledge` ＋ `get_infra_governance_snapshot`）→ さくらの AI Engine（`preview/DeepSeek-V4.1-Flash-1017`）で原因推定・初動コマンド・出典設計書パスを要約 → `example-user/home-infra-sanitized` の `incident` Issue を `<!-- zbx-trigger:<id> -->` で重複抑止しつつ起票／追記（`cred-github-issues`）→ Discord 通知（`dry_run: true` で非通知テスト可。想定削減工数 `15 分/回`）
+   - **復旧時**：LLM を呼ばず一致する未解決 `incident` Issue へ復旧コメント追記＆自動クローズ（`state_reason=completed`）→ Discord 通知。最小権限 Fine-grained PAT（`stacks/n8n/.env` `GITHUB_ISSUES_TOKEN`・`example-user/home-infra-sanitized` `Issues: Read and write` 限定）を `cred-github-issues` へ暗号化登録し、Issue `#15` で起票・重複抑止コメント・復旧クローズまで実機 E2E 検証済み（PAT 失効時もフェイルセーフで Discord トリアージを維持）
 2. **`WF02: 日次インフラ統制ダイジェスト`（`wf02-daily-infra-governance-digest.json`）**
    - 毎朝 `04:15 JST`（`04:00` バッチ直後）または `POST /webhook/governance-digest` → `infra-rag-mcp` ライブスナップショット取得 → 資産不整合・MFA 100% 未満・重大 CVE・RAG 精度低下/漏洩のいずれかを検知した時だけ Discord 通知（想定削減工数 `10 分/回`）
+3. **`WF03: Authentik セキュリティ監査リアルタイム検知`（`wf03-authentik-security-audit.json`・ 追加）**
+   - Authentik 2026.8.5 の `NotificationRule`（`notify-n8n-wf03-security-audit`・`configure_authentik_audit.py`）から高シグナル監査事象（`login_failed`・`suspicious_request`・`impersonation_started`・`password_set`・`secret_view/rotate`・`user_write`・Break-glass `akadmin` ログイン・MFA/認証器削除）のみを `POST /webhook/authentik-security` へ即時送信
+   - 決定論的リスク判定（`high`/`medium`/`low`）＋`infra-rag-mcp`＋さくらの AI Engine 初動評価 → Discord 即時警告。`high` 事象のみ `example-user/home-infra-sanitized` へ `security` / `automated-triage` Issue を同日重複抑止付きで自動起票（Issue `#16` で E2E 検証済み・想定削減工数 `10 分/回`、[決定記録](decisions/0020-n8n-wf03-authentik-audit-and-wf04-postmortem.md)）
+4. **`WF04: 障害復旧後ポストモーテム下書き自動生成`（`wf04-incident-postmortem-draft.json`・ 追加）**
+   - `WF01` 復旧クローズ後（`Average` 以上または `force_postmortem=true`）または手動 `POST /webhook/incident-postmortem` から起動。対象 Issue の本文・全コメント・継続時間・設計書 RAG を収集し、事実と推定を分けたポストモーテム下書きを Issue コメントへ自動追記（`<!-- wf04-postmortem-draft -->` 冪等ガード付き・Issue `#15` で E2E 検証済み・想定削減工数 `20 分/回`）
+5. **`WF05: 新規高リスク CVE 差分検知＆パッチ手順自動起票`（`wf05-cve-delta-patch-triage.json`・ 追加）**
+   - 毎朝 `04:25 JST` または `POST /webhook/cve-triage` から `infra-rag-mcp`（`get_vulnerability_delta_report`）で前日比の Fleet 優先 CVE（`kev`/`critical`/`high`/`multi_host`）・脆弱パッケージ差分および **GitHub Dependabot `CRITICAL`/`HIGH` 新規差分**（`raw.github_dependabot_alerts`・個人情報リポジトリ除外・初回 `baseline` 扱いで過去バックログ誤報を防止）を取得。差分ゼロ時は LLM・通知をスキップし、差分検知時（または `force_triage=true`）のみさくらの AI Engine で `apt`/`brew`/`npm`/`pip`/`winget`/GitHub 依存更新コマンドを生成して `example-user/home-infra-sanitized` へ ISO 週単位の重複抑止付き `vulnerability` Issue を起票・Discord 通知（想定削減工数 `15 分/回`、[WF05 決定記録](decisions/0021-n8n-wf05-cve-delta-patch-triage.md) / [Dependabot 統合決定記録](decisions/0022-github-dependabot-dwh-and-wf05.md)）
 
 ### 定量 ROI 計測パイプライン（`dlt` → `dbt` → Grafana）
 
@@ -168,3 +182,42 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
 - **`dbt` シード＆マート**：`dbt/seeds/workflow_roi_assumptions.csv`（1 回あたり想定手動削減分数の正本）＋ `stg_n8n_executions` ＋ **`mart_automation_roi`** ＋ **`mart_automation_roi_daily`** を追加し、全体で **`dbt test` `PASS=21 / WARN=0 / FAIL=0`** を確認済み
 - **Grafana Provisioning ダッシュボード**：`Infra Automation & ROI Analytics`（`uid: infra-automation-roi-v1`・7 パネル：稼働ワークフロー数・累計実行回数・成功率・推定削減工数・日次トレンド・ワークフロー別 ROI 一覧）を `https://bi.home.example.com` へ自動配備（全 3 ダッシュボード計 27 パネル稼働中）
 - **Step 3 完了後の `ubuntu-desktop` 実測リソース**：全 **21 コンテナ**稼働中で空きメモリ available **`6.1 GiB / 11 GiB`**・SSD 空き **`154 GiB / 218 GiB`**（使用率 26%）
+
+## Step 4：GitHub Activity & Repo Analytics（構築済み・稼働中 確認）
+
+既存の `infra-dwh-pipeline`（`dlt` → `dbt` → Grafana Provisioning）へ **7 系統目（GitHub REST API・読み取り専用）** を追加し、リポジトリ横断の活動量・滞留・CI・公開 Traffic・棚卸しを `https://bi.home.example.com` へ統合した。
+
+- **個人情報・対象外リポジトリの二重除外**：`ingest.py` にハードコード除外（`HARD_EXCLUDED_GITHUB_REPOS = {"private-sensitive-repo"}`）＋環境変数 `GITHUB_EXCLUDE_REPOS` を組み込み、さらに `dbt` 単体テスト **`assert_no_excluded_github_repos`** で `raw.github_repos` / `mart.mart_github_repos` に除外対象が 1 件でも混入したら即失敗させる。ソースコード本文は取得せず、メタデータ・コミット統計・Issue/PR 属性・Actions 実行結果・Traffic 数値のみを扱う
+- **`dlt` 7 系統目（`ingest.py`）**：`raw.github_repos`・`raw.github_commits`・`raw.github_issues_prs`・`raw.github_workflow_runs`・`raw.github_traffic_daily` を `merge` で冪等蓄積（`GITHUB_ANALYTICS_TOKEN` 未設定時は安全にスキップし空テーブルを維持、日次 Traffic を 14 日超で長期保存）
+- **`dbt` マート＆テスト**：`mart_github_repos`・`mart_github_activity_daily`・`mart_github_repo_activity`・`mart_github_open_items`・`mart_github_ci_runs`・`mart_github_traffic_daily` の 6 マートと `bi_reader` 権限付与・統制テストを追加
+- **Grafana Provisioning ダッシュボード**：`GitHub Activity & Repo Analytics`（`uid: infra-github-analytics-v1`・15 パネル：KPI 6 指標・日別コミット＆マージ PR 推移・リポジトリ別アクティビティ・Open Issue/PR 滞留ランキング＆ラベル内訳・CI 成功率/実行時間＆直近失敗一覧・公開 Traffic 長期推移・言語構成・全リポジトリ棚卸し）を `https://bi.home.example.com` へ自動配備
+
+## Step 5：脆弱性・端末健全性トレンド ＆ バックアップ容量成長（構築済み・稼働中 確認）
+
+新規の外部 API 収集を一切増やさず、`infra_dwh` の既存日次スナップショット（`raw.fleet_hosts`・`raw.fleet_vulnerabilities`・`raw.fleet_vulnerable_software`・`raw.backup_runs`）から時系列トレンドを可視化する 4 マート・2 ダッシュボードを追加した。
+
+- **`dbt` マート＆テスト（4 マート追加・計 24 モデル / 46 テスト）**
+  - `mart_endpoint_health_daily`：端末別の空き容量（GB / %）・前日差・最終オンライン経過時間の日次推移
+  - `mart_vulnerability_trends_daily`：複数ホスト影響 CVE 数・前日差・上位 100 パッケージ累計脆弱性・パッケージ種別（`npm_packages` / `deb_packages` / `python_packages` / `homebrew_packages` / `apps`）別の日次推移
+  - `mart_vulnerable_software_by_source`：パッケージ種別ごとの脆弱性内訳と複数ホスト影響パッケージ数
+  - `mart_backup_capacity_daily`：日次ダンプ合計（MiB）・DB 別内訳（Zabbix / Authentik / Fleet / Infra DWH / NetBox / その他）・Zabbix 占有率・前日増加量・直近 7 日平均増加ペースからの 1 GiB 到達目安日数
+  - 実機 `dbt run`（`PASS=24 / WARN=0`）および `dbt test`（`PASS=46 / WARN=0`）合格を確認済み
+- **Grafana Provisioning ダッシュボード（2 画面計 22 パネル追加・全 6 画面計 64 パネル稼働中）**
+  - **`Endpoint & Vulnerability Trends`**（`uid: infra-endpoint-vulnerability-v1`・11 パネル）：複数ホスト影響 CVE と前日比・上位 100 パッケージ累計脆弱性・最小ディスク空き率・オンライン端末数・日別脆弱性推移・パッケージ種別積み上げ推移・端末別ディスク空き率/空き容量推移・最新種別内訳・最新端末サマリー
+  - **`Backup & DB Capacity Growth`**（`uid: infra-backup-capacity-v1`・11 パネル）：最新ダンプ合計・Zabbix 占有率・直近 7 日平均日次増加量・バックアップ成功率・最新所要時間・DB 別積み上げ推移・Zabbix 以外の DB 容量推移・日別増加量・モード/成否別実行時間推移・最新 DB 内訳・日次容量履歴テーブル
+
+## Step 6：GitHub 開発リズム深掘り ＆ ローカル運用ログ統合（AI/LLM 無料枠 ＆ 3 系統データ保全）（構築済み・稼働中 確認）
+
+外部 API の追加呼び出しを増やさず、既存 `raw.github_*` の深掘り（A-4）と、`ubuntu-desktop` 上の `~/.local/state/` に日次出力されている構造化 JSON ログ 4 ディレクトリ（`:ro` マウント）の `dlt` 取込（B-5・B-6）を追加した。
+
+- **Read-Only ローカル状態ログ取込（`compose.yaml`・`pipeline/ingest.py`）**
+  - `infra-dwh-pipeline` へ 4 つの読み取り専用マウント（`opencode-jobs`・`infra-dwh/runs`・`infra-backup/runs-fileserver`・`repolica/runs`）を追加し、5 テーブル（`raw.opencode_job_runs`・`raw.dwh_pipeline_runs`・`raw.fileserver_backup_runs`・`raw.repolica_runs`・`raw.repolica_repo_states`）を冪等 `merge` 取込（`raw` 計 22 テーブル）
+- **`dbt` マート＆テスト（7 マート追加・計 31 モデル / 67 テスト）**
+  - GitHub 深掘り：`mart_github_commit_rhythm`・`mart_github_pr_lead_time`
+  - AI / LLM 運用：`mart_ai_llm_runs`・`mart_ai_quota_daily`（さくらの AI Engine 月間 3,000 回無料枠消化率・RAG 埋め込みキャッシュ率・`dbt` テスト推移）
+  - 3 系統データ保全：`mart_data_protection_runs`・`mart_data_protection_overview`・`mart_repolica_repo_latest`
+  - 実機全取込＋`dbt run`（`PASS=31 / WARN=0`）＋`dbt test`（`PASS=67 / WARN=0`）合格を確認済み
+- **Grafana Provisioning ダッシュボード（全 8 画面計 90 パネル稼働中）**
+  - **`GitHub Activity & Repo Analytics` 拡張**（`uid: infra-github-analytics-v1`・15 → 20 パネル）：時間帯別（JST 0〜23 時）＆曜日別コミット分布・マージ済み PR リードタイム一覧・最終 push 経過日数別（放置リスク）分布・リポジトリサイズ上位 10 を追加
+  - **`AI / LLM Operations & Free Quota`**（`uid: infra-ai-llm-ops-v1`・11 パネル）：当月さくらの AI 呼び出し数・無料枠消化率・OpenCode 主系成功率・フォールバック回数・RAG キャッシュ率・日別 API 呼び出し推移・トークン消費（Input/Output/Reasoning）・ジョブ別実行時間・DWH パイプライン＆`dbt` テスト推移・ジョブ別集計・直近実行履歴
+  - **`Unified Data Protection (B2 & Repolica)`**（`uid: infra-data-protection-v1`・10 パネル）：保全系統健全数（`3/3`）・3 系統の最新成功経過時間・ファイルサーバー保護容量（GiB）・3 系統サマリー・ファイルサーバー保護容量＆ファイル数推移・3 系統実行時間推移（対数スケール）・Repolica リポジトリ別 ref 複製状態・直近 30 件履歴

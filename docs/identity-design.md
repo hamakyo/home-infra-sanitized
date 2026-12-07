@@ -1,6 +1,6 @@
 # ID・秘密情報管理の設計（Authentik + 1Password）
 
-状態： 構築済み（Phase 1：Authentik 2026.8.5 稼働中・Zabbix / NetBox / Fleet / Infra BI SSO 連携＋MFA 強制・Break-glass 疎通完了／※ 1Password の導入は一旦保留）
+状態： 構築済み（Phase 1：Authentik 2026.8.5 稼働中・全 7 基盤 SSO／Forward Auth 連携・Passkey パスワードレスログイン＋MFA 強制・Break-glass 疎通完了／※ 1Password の導入は一旦保留）
 
 自宅基盤のログイン認証（IdP / SSO）と秘密情報・復旧鍵の管理設計。選定経緯は [自宅基盤の ID・秘密情報管理に Authentik と 1Password を選んだ](decisions/0006-identity-authentik-1password.md) を参照。当面の Phase 1 先行構築では、秘密情報はホストの `chmod 600 .env`（git 管理外）と手元のパスワード管理で扱う。
 
@@ -30,6 +30,8 @@
 | **Fleet Free**（端末管理） | 稼働中（Phase 1） | **SAML 2.0** | SSRF 対策の Tailscale IP ブロック回避のためインラインメタデータ XML で適用（`stacks/fleet/configure_saml.py`）。`breakglass@home.example.com` を Break-glass として保持 |
 | **Grafana OSS（Infra BI）**（データ基盤） | 稼働中（Step 1） | **OIDC** | `https://bi.home.example.com`（`stacks/data-platform/configure_authentik.py`・`authorization_code` / `refresh_token`）。ローカル `breakglass-admin` を Break-glass として保持 |
 | **n8n**（ワークフロー自動化） | 稼働中（Step 3） | **Forward Auth（Embedded Outpost）** | `https://n8n.home.example.com`（`stacks/n8n/configure_authentik.py`・`forward_single`）。稼働中 Webhook 2 パス（`/webhook/zabbix-triage`・`/webhook/governance-digest`）のみ `forward_auth` 対象外とし Header Auth で保護 |
+| **OpenCode**（隔離 AI エージェント） | 稼働中（連携済み・Issue #8） | **Forward Auth（Embedded Outpost）** | `https://opencode.home.example.com`（`stacks/opencode/configure_authentik.py`・`forward_single`）。全パスを MFA 保護し Web UI 専用へ統一（定時ジョブはコンテナ内ローカル実行） |
+| **Personal Portal**（個人台帳統合ポータル） | 稼働中 | **Forward Auth（Embedded Outpost）** | `https://status.home.example.com`（`stacks/status/configure_authentik.py`・`forward_single`）。Caddy 静的配信の全パスを MFA 保護 |
 | **Yamaha `WLX222`**（無線 AP） | 将来導入 | **RADIUS（802.1X）** | Authentik の RADIUS Outpost と連携し、個人ごとの Wi-Fi 認証検証に活用 |
 | **NAS / その他アプリ** | 将来導入 | **LDAP Outpost / Forward Auth** | SSO 非対応の社内ツールや NAS 共有認証を Authentik に寄せる |
 
@@ -61,6 +63,7 @@
    - `ubuntu-desktop` 上の Docker Compose（[stacks/caddy/](../stacks/caddy/)・[stacks/authentik/](../stacks/authentik/)）で **Caddy**（`*.home.example.com`）と **Authentik 2026.8.5**（PostgreSQL 16）を起動済み
    - **NetBox（OIDC）**・**Zabbix（SAML 2.0）**・**Fleet Free（SAML 2.0）**・**Grafana OSS / Infra BI（OIDC）** の全 4 基盤で SSO ログイン疎通を完了
    - **MFA 強制と Break-glass 検証完了（Issue #2）**：`stacks/authentik/configure_mfa.py` で `default-authentication-mfa-validation` を `webauthn` / `totp` / `static` 限定・未設定時 `configure` 強制へ設定し、`infra-admin`（WebAuthn Passkey＋TOTP＋静的トークン 10 個）と `akadmin`（TOTP＋静的トークン 10 個）の登録・リカバリコード退避・全 5 基盤の Break-glass ローカルログイン疎通を完了（Infra DWH の `mart_identity_posture` で MFA 適用率 `100%`・`dbt test` `PASS=16 / WARN=0` を確認済み）
+   - **Passkey パスワードレスログイン有効化**：`stacks/authentik/configure_mfa.py` に専用検証ステージ `default-authentication-passkey-validation`（`webauthn` 限定・`userVerification=required`・未登録時 `deny`）と専用フロー `default-authentication-passwordless`（検証 → ログイン）を追加し、`default-authentication-identification` の `webauthn_stage`（Passkey Autofill）および `passwordless_flow` へ接続。標準スキップポリシーによりパスキー認証時は Password・MFA ステージを自動スキップし、非対応環境・`akadmin` 向けにパスワード＋TOTP／静的トークン経路を維持（新規登録用 `default-authenticator-webauthn-setup` も `resident_key_requirement=required`・`user_verification=required` へ統一）
 3. **Phase 2（本番集約：NAS 導入後）**
    - `DXP4800 Plus` 購入後、Caddy・Authentik コンテナ群を NAS 上の Docker へ移設・集約し、`pg_dump` → `restic` → Backblaze B2 の日次退避へ組み込む（先行自動化は Issue #3）
 4. **Phase 3（ネットワーク認証拡張：Yamaha 3台体制導入後）**

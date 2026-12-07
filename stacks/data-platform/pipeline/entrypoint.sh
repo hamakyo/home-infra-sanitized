@@ -3,7 +3,7 @@ set -euo pipefail
 
 mkdir -p /tmp/dlt /tmp/dbt_target /tmp/dbt_logs
 
-echo "[1/6] Ingesting 5 Infra sources via dlt..."
+echo "[1/6] Ingesting Infra & GitHub sources via dlt..."
 python3 /app/pipeline/ingest.py
 
 echo "[2/6] Loading dbt seeds..."

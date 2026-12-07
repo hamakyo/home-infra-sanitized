@@ -1,0 +1,490 @@
+/* SAP Fiori Horizon (Morning / Evening) tokens — zero scroll for 960x480 & 640x320 */
+:root {
+  --sap-canvas: #f5f6f7;
+  --sap-surface: #ffffff;
+  --sap-surface-subtle: #eff1f2;
+  --sap-border: #d9dcdf;
+  --sap-border-subtle: #e5e8eb;
+  --sap-ink: #1d2d3e;
+  --sap-ink-secondary: #556b82;
+  --sap-ink-muted: #6a7d91;
+  --sap-brand: #0070f2;
+  --sap-brand-hover: #0064d9;
+  --sap-brand-ink: #ffffff;
+  --sap-track: #e4e8ec;
+  --sap-bar-fill: #0070f2;
+
+  --sap-ok-ink: #256f3a;
+  --sap-ok-bg: #f5fae5;
+  --sap-ok-border: #c2e0c6;
+
+  --sap-warn-ink: #a93e00;
+  --sap-warn-bg: #fff8d6;
+  --sap-warn-border: #f0d080;
+
+  --sap-err-ink: #aa0808;
+  --sap-err-bg: #ffeaf4;
+  --sap-err-border: #f0b6c8;
+
+  --sap-neutral-ink: #475e75;
+  --sap-neutral-bg: #eff1f2;
+  --sap-neutral-border: #d1d6db;
+
+  --font-sans: "Hiragino Sans", "Noto Sans JP", "Roboto", system-ui, -apple-system, sans-serif;
+}
+
+html[data-theme="dark"] {
+  --sap-canvas: #12171c;
+  --sap-surface: #1d232a;
+  --sap-surface-subtle: #242b33;
+  --sap-border: #353e49;
+  --sap-border-subtle: #2c3540;
+  --sap-ink: #eaecee;
+  --sap-ink-secondary: #a9b4be;
+  --sap-ink-muted: #8b98a5;
+  --sap-brand: #4db1ff;
+  --sap-brand-hover: #70c1ff;
+  --sap-brand-ink: #0f161d;
+  --sap-track: #2b343e;
+  --sap-bar-fill: #4db1ff;
+
+  --sap-ok-ink: #79d957;
+  --sap-ok-bg: #182b1d;
+  --sap-ok-border: #2c4f33;
+
+  --sap-warn-ink: #f7a233;
+  --sap-warn-bg: #2e2313;
+  --sap-warn-border: #59411c;
+
+  --sap-err-ink: #ff6b81;
+  --sap-err-bg: #321820;
+  --sap-err-border: #612a39;
+
+  --sap-neutral-ink: #a9b4be;
+  --sap-neutral-bg: #242b33;
+  --sap-neutral-border: #3a4552;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--sap-canvas);
+  color: var(--sap-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  inline-size: 100%;
+  block-size: 100vh;
+  block-size: 100dvh;
+}
+
+/* Shell Bar */
+.shell-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: clamp(5px, 1.4vh, 9px) clamp(10px, 1.8vw, 18px);
+  background: var(--sap-surface);
+  border-block-end: 1px solid var(--sap-border);
+  min-block-size: clamp(36px, 9.5vh, 46px);
+}
+
+.shell-left,
+.shell-right {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1vw, 10px);
+  min-inline-size: 0;
+}
+
+.shell-title {
+  font-size: clamp(13px, 2vw, 16px);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.sync-meta {
+  font-size: clamp(11px, 1.5vw, 13px);
+  color: var(--sap-ink-secondary);
+  white-space: nowrap;
+}
+
+.sync-meta.is-warn {
+  color: var(--sap-warn-ink);
+  font-weight: 600;
+}
+
+/* Status Pills */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px clamp(7px, 1vw, 10px);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: clamp(11px, 1.45vw, 13px);
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.status-ok {
+  color: var(--sap-ok-ink);
+  background: var(--sap-ok-bg);
+  border-color: var(--sap-ok-border);
+}
+
+.status-warn,
+.status-stale {
+  color: var(--sap-warn-ink);
+  background: var(--sap-warn-bg);
+  border-color: var(--sap-warn-border);
+}
+
+.status-error {
+  color: var(--sap-err-ink);
+  background: var(--sap-err-bg);
+  border-color: var(--sap-err-border);
+}
+
+.status-unknown {
+  color: var(--sap-neutral-ink);
+  background: var(--sap-neutral-bg);
+  border-color: var(--sap-neutral-border);
+}
+
+/* Controls */
+.ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(3px, 0.8vh, 5px) clamp(8px, 1.2vw, 12px);
+  border-radius: 6px;
+  border: 1px solid var(--sap-border);
+  background: var(--sap-surface);
+  color: var(--sap-ink);
+  font-size: clamp(11px, 1.45vw, 13px);
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ctrl-btn:active {
+  opacity: 0.85;
+}
+
+.ctrl-primary {
+  background: var(--sap-brand);
+  border-color: var(--sap-brand);
+  color: var(--sap-brand-ink);
+}
+
+.ctrl-active {
+  background: var(--sap-ok-bg);
+  border-color: var(--sap-ok-border);
+  color: var(--sap-ok-ink);
+}
+
+/* Main Workspace */
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 44%) minmax(0, 56%);
+  gap: clamp(8px, 1.6vw, 14px);
+  padding: clamp(8px, 2vh, 14px) clamp(10px, 1.8vw, 18px);
+  min-block-size: 0;
+}
+
+.panel {
+  background: var(--sap-surface);
+  border: 1px solid var(--sap-border);
+  border-radius: 8px;
+  padding: clamp(10px, 2.2vh, 16px) clamp(12px, 1.8vw, 18px);
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+/* Left Column: Clock & Summary */
+.clock-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: clamp(8px, 2vh, 14px);
+  align-content: space-between;
+}
+
+.clock-block {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  min-block-size: 0;
+}
+
+.clock-row {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  line-height: 0.98;
+}
+
+.clock-hm {
+  font-size: clamp(2.6rem, min(9.4vw, 20vh), 5.8rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--sap-ink);
+}
+
+.clock-sec {
+  font-size: clamp(1.05rem, min(2.8vw, 6vh), 1.95rem);
+  font-weight: 600;
+  color: var(--sap-ink-muted);
+}
+
+.clock-date {
+  margin-block-start: clamp(4px, 1.2vh, 10px);
+  font-size: clamp(13px, min(2.2vw, 4.4vh), 20px);
+  font-weight: 600;
+  color: var(--sap-ink-secondary);
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-block-start: 1px solid var(--sap-border-subtle);
+  padding-block-start: clamp(8px, 1.8vh, 12px);
+}
+
+.kpi-cell {
+  padding-inline: clamp(4px, 0.8vw, 8px);
+}
+
+.kpi-cell:first-child {
+  padding-inline-start: 0;
+}
+
+.kpi-cell + .kpi-cell {
+  border-inline-start: 1px solid var(--sap-border-subtle);
+}
+
+.kpi-label {
+  font-size: clamp(10px, 1.3vw, 12px);
+  font-weight: 600;
+  color: var(--sap-ink-muted);
+  white-space: nowrap;
+}
+
+.kpi-value {
+  margin-block-start: 2px;
+  font-size: clamp(15px, min(2.4vw, 4.6vh), 22px);
+  font-weight: 700;
+  color: var(--sap-ink);
+  white-space: nowrap;
+}
+
+.kpi-value.val-ok {
+  color: var(--sap-ok-ink);
+}
+
+.kpi-value.val-warn {
+  color: var(--sap-warn-ink);
+}
+
+.kpi-value.val-error {
+  color: var(--sap-err-ink);
+}
+
+.notice-bar {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: clamp(5px, 1vh, 8px) clamp(8px, 1.2vw, 10px);
+  border-radius: 6px;
+  border: 1px solid var(--sap-border-subtle);
+  background: var(--sap-surface-subtle);
+  font-size: clamp(11px, 1.35vw, 12.5px);
+  font-weight: 600;
+  color: var(--sap-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notice-bar.is-actionable {
+  cursor: pointer;
+}
+
+.notice-bar.notice-warn {
+  background: var(--sap-warn-bg);
+  border-color: var(--sap-warn-border);
+  color: var(--sap-warn-ink);
+}
+
+.notice-bar.notice-error {
+  background: var(--sap-err-bg);
+  border-color: var(--sap-err-border);
+  color: var(--sap-err-ink);
+}
+
+/* Right Column: Host & Scheduled Jobs */
+.right-col {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(8px, 1.8vh, 12px);
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: clamp(6px, 1.4vh, 10px);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: clamp(12px, 1.65vw, 15px);
+  font-weight: 700;
+  color: var(--sap-ink);
+}
+
+.panel-meta {
+  font-size: clamp(11px, 1.4vw, 13px);
+  font-weight: 600;
+  color: var(--sap-ink-secondary);
+  white-space: nowrap;
+}
+
+/* Host Resources */
+.resource-list {
+  display: grid;
+  gap: clamp(6px, 1.4vh, 10px);
+}
+
+.res-row {
+  display: grid;
+  grid-template-columns: clamp(78px, 12vw, 108px) minmax(0, 1fr) clamp(40px, 5.5vw, 52px);
+  align-items: center;
+  gap: clamp(8px, 1.2vw, 12px);
+}
+
+.res-label {
+  font-size: clamp(11px, 1.45vw, 13.5px);
+  font-weight: 600;
+  color: var(--sap-ink-secondary);
+  white-space: nowrap;
+}
+
+.res-track {
+  inline-size: 100%;
+  block-size: clamp(6px, 1.4vh, 8px);
+  border-radius: 999px;
+  background: var(--sap-track);
+  overflow: hidden;
+}
+
+.res-fill {
+  block-size: 100%;
+  border-radius: 999px;
+  background: var(--sap-bar-fill);
+  transition: inline-size 0.35s ease;
+}
+
+.res-fill.bar-warn {
+  background: var(--sap-warn-ink);
+}
+
+.res-fill.bar-error {
+  background: var(--sap-err-ink);
+}
+
+.res-pct {
+  text-align: right;
+  font-size: clamp(11px, 1.45vw, 13.5px);
+  font-weight: 700;
+  color: var(--sap-ink);
+}
+
+/* Jobs Panel */
+.jobs-panel {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.problem-strip {
+  margin-block-end: clamp(5px, 1.1vh, 8px);
+  padding: clamp(4px, 0.9vh, 6px) clamp(8px, 1vw, 10px);
+  border-radius: 6px;
+  border: 1px solid var(--sap-err-border);
+  background: var(--sap-err-bg);
+  color: var(--sap-err-ink);
+  font-size: clamp(11px, 1.35vw, 13px);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jobs-list {
+  display: grid;
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  flex: 1 1 auto;
+  min-block-size: 0;
+}
+
+.job-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: clamp(8px, 1.2vw, 12px);
+  border-block-start: 1px solid var(--sap-border-subtle);
+  padding-block: clamp(3px, 0.7vh, 6px);
+}
+
+.job-row:first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
+
+.job-name {
+  font-size: clamp(12px, 1.55vw, 14.5px);
+  font-weight: 600;
+  color: var(--sap-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.job-time {
+  font-size: clamp(11px, 1.35vw, 13px);
+  color: var(--sap-ink-muted);
+  white-space: nowrap;
+}

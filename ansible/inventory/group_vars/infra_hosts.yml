@@ -10,6 +10,7 @@ infra_timezone: "Asia/Tokyo"
 infra_headless_target: true
 unattended_reboot_time: "03:00"
 infra_e1000e_tuning_enabled: false
+infra_vm_swappiness: 10
 
 # 基本パッケージ
 infra_base_packages:
@@ -42,11 +43,6 @@ zabbix_agent_server_active: "{{ host_tailscale_ip }}:10051"
 restic_version: "0.20.0"
 restic_arch: "linux_amd64"
 restic_binary_sha256: "c109579d3a1a4d26094bef5400ac5645fceb1043414c05f51b8fb48272001c72"
-
-# 暫定ファイルサーバー USB SSD（host_fileserver_enabled: true のホストのみ適用）
-usb_ssd_vendor_id: "XXXX"
-usb_ssd_product_id: "YYYY"
-usb_ssd_max_sectors_kb: 128
 
 # Docker Compose スタック起動順（--tags stacks -e infra_stacks_deploy=true で実行）
 infra_stacks_deploy: false

@@ -1,0 +1,39 @@
+services:
+  echo-dashboard:
+    image: caddy:2-alpine
+    container_name: echo-dashboard
+    restart: unless-stopped
+    user: "${ECHO_UID:-1000}:${ECHO_GID:-1000}"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 96m
+    pids_limit: 32
+    ports:
+      - "${ECHO_BIND_IP:-192.168.50.4}:${ECHO_PORT:-8088}:8080"
+    environment:
+      TZ: Asia/Tokyo
+      XDG_DATA_HOME: /tmp/caddy-data
+      XDG_CONFIG_HOME: /tmp/caddy-config
+      ECHO_ALLOWED_CIDRS: ${ECHO_ALLOWED_CIDRS:-192.168.50.0/24}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv/echo-web:ro
+      - ${ECHO_DATA_DIR:-/home/infra-admin/.local/state/echo-dashboard/data}:/srv/echo-data:ro
+    networks:
+      - echo-dashboard-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+networks:
+  echo-dashboard-net:
+    name: echo-dashboard-net
+    driver: bridge

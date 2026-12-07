@@ -10,6 +10,8 @@
     - { path: "{{ infra_home }}/.local/state/infra-dwh", mode: "0700" }
     - { path: "{{ infra_home }}/.local/state/opencode-jobs", mode: "0700" }
     - { path: "{{ infra_home }}/.local/state/repolica", mode: "0700" }
+    - { path: "{{ infra_home }}/.local/state/portal", mode: "0700" }
+    - { path: "{{ infra_home }}/.local/state/portal/site", mode: "0755" }
 
 - name: Stat existing restic binary
   ansible.builtin.stat:

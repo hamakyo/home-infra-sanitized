@@ -14,3 +14,14 @@ sources:
       - name: zabbix_hosts
       - name: zabbix_problems
       - name: backup_runs
+      - name: github_repos
+      - name: github_commits
+      - name: github_issues_prs
+      - name: github_workflow_runs
+      - name: github_traffic_daily
+      - name: github_dependabot_alerts
+      - name: fileserver_backup_runs
+      - name: repolica_runs
+      - name: repolica_repo_states
+      - name: opencode_job_runs
+      - name: dwh_pipeline_runs

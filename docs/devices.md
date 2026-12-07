@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | macOS ノート PC（`laptop-01.local`） | ノートPC | Apple Silicon / メモリ 8 GB / SSD 256 GB（FileVault 有効） / macOS | 日常作業、管理端末 | Fleet (`osquery`) 登録済み・Jamf Now 無料枠登録済み（Mac 用ブループリント・FileVault 個人復旧キー退避済み） |
 | Windows デスクトップ（`workstation-01`） | デスクトップPC | 6C/6T CPU / メモリ 16 GB / ストレージ約 3 TB / Windows 11 Home / GPU 搭載 | 作業用・画像生成など（[backup-design.md](backup-design.md) 参照） | Fleet (`osquery`) 登録済み |
-| Linux デスクトップ（`ubuntu-desktop`） | デスクトップPC | x86_64 4C/8T CPU / メモリ 12 GB（実効 11.6 GiB） / 内蔵 SATA SSD 240 GB ＋ 外付け USB SSD 480 GB（`ext4` `/mnt/files`） / Ubuntu 24.04 LTS | Phase 1 管理基盤・データ基盤ホスト（Docker 21 コンテナ稼働中）＋ 暫定ファイルサーバー（Samba SMB3：[fileserver.md](fileserver.md)） | Docker Engine + Compose・`osquery`・`zabbix-agent2` 稼働中。`multi-user.target` で GUI / RDP 可逆停止、`unattended-upgrades` 自動再起動（サンプル設定：`03:00 JST`）および Tailscale バインド耐性設定済み |
+| Linux デスクトップ（`ubuntu-desktop`） | デスクトップPC | x86_64 4C/8T CPU / メモリ 12 GB（実効 11.6 GiB） / 内蔵 SATA SSD 240 GB（上限 50 GB ループバック `ext4` `/mnt/files`） / Ubuntu 24.04 LTS | Phase 1 管理基盤・データ基盤・自動化ホスト（Docker 22 コンテナ稼働中）＋ 暫定ファイルサーバー（Samba SMB3：[fileserver.md](fileserver.md)） | Docker Engine + Compose・`osquery`・`zabbix-agent2` 稼働中。`multi-user.target` で GUI / RDP 可逆停止、`unattended-upgrades` 自動再起動（サンプル設定：`03:00 JST`）および Tailscale バインド耐性設定済み |
 | iOS 端末（`mobile-01`） | スマートフォン | iOS | モバイル、写真撮影 | Jamf Now 無料枠登録済み（iOS 用ブループリント・非監視・セキュリティ適用済み） |
 
 ## ネットワーク・IoT
@@ -29,6 +29,7 @@
 
 現況には含めない。購入・構築後に上の表へ移す。
 
+- **UPS（停電対策候補）**：CyberPower `CP750PFCLCD JP`（750VA/525W・純粋正弦波：[UPS 選定記録](decisions/0014-ups-cyberpower-cp750pfclcd-jp.md)）
 - **NAS**：UGREEN NASync DXP4800 Plus + WD Red Plus 8TB ×4（選定理由は [NAS 選定の決定記録](decisions/0002-nas-ugreen-dxp4800-plus.md)）
 - **ネットワーク刷新候補（将来構想・検討中）**：目標構成図は [target-architecture.md](target-architecture.md)、選定理由は [ネットワーク機器の選定記録](decisions/0003-network-yamaha-stack.md)
   - **L3 ルーター**：Yamaha RTX830

@@ -1,3 +1,6 @@
 workflow_id,workflow_label,category,estimated_manual_minutes
 wf01ZabbixRagTriage,Zabbix 障害 RAG トリアージ,incident_triage,15
 wf02DailyGovDigest,日次インフラ統制ダイジェスト,governance_ops,10
+wf03AuthentikSecurityAudit,Authentik セキュリティ監査リアルタイム検知,security_ops,10
+wf04IncidentPostmortemDraft,障害復旧後ポストモーテム下書き自動生成,incident_postmortem,20
+wf05CveDeltaPatchTriage,新規高リスク CVE 差分検知＆パッチ起票,vulnerability_ops,15

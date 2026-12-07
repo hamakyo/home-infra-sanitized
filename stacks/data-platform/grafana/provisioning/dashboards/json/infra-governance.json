@@ -11,7 +11,7 @@
   "schemaVersion": 40,
   "version": 1,
   "refresh": "5m",
-  "editable": false,
+  "editable": true,
   "panels": [
     {
       "id": 1,

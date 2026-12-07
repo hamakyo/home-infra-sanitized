@@ -22,7 +22,7 @@
 | `docker_host` | `docker` | `true` | Docker CE + Compose 導入、`infra-admin` グループ追加、`daemon.json` ログローテーション、`tailscaled` 起動待ち、外部 Docker 網 4 本作成 |
 | `zabbix_agent` | `monitoring`, `zabbix` | `true` | Zabbix 8.0 LTS `zabbix-agent2` 導入、`docker` グループ追加、`smartctl` sudoers、`10-home-infra.conf`（`host_tailscale_ip` 連動） |
 | `backup_and_cron` | `backup`, `cron` | `false` | `restic 0.20.0`（SHA-256 検証付き）導入、状態ディレクトリ作成、ユーザー `crontab`（8 ジョブ）をテンプレートから冪等同期 |
-| `fileserver_usb` | `fileserver` | `true` | `host_fileserver_enabled: true` のみ。USB SSD の UAS 無効化 quirk・udev（autosuspend 無効＋`max_sectors_kb=128`）、Samba SMB3、Avahi、UFW `445/tcp` |
+| `fileserver` | `fileserver` | `true` | `host_fileserver_enabled: true` のみ。旧 USB SSD 設定削除、Samba SMB3、Avahi、UFW `445/tcp`（50 GB ループバックイメージ作成と `/etc/fstab` は `setup_host.sh` で実施） |
 | `stacks_deploy` | `stacks` | `false` | `-e infra_stacks_deploy=true` 指定時のみ。`.env` 存在確認、必要に応じ `CADDY_BIND_IP` / `ZBX_BIND_IP` 同期、依存順で `docker compose up -d` |
 
 ## 実行方法（macOS ノート PC など管理端末から）
@@ -87,4 +87,4 @@ uvx --from ansible-core ansible-playbook site.yml \
 
 - 秘密情報（`.env`、NetBox RO トークン、B2 鍵、`restic` パスワード、Samba パスワード）は Ansible リポジトリへ一切含めない。DR 時は Backblaze B2 の `infra-db` スナップショットから `.env` を復元してから `--tags stacks` を実行する
 - NetBox 側の `ansible-ro` ユーザーは `ObjectPermission` で `view` 権限のみ（トークンも `write_enabled=false` の v2 Bearer トークン）に限定し、書き込み API は `403 Forbidden` で拒否される構成としている
-- `fileserver_usb` はディスクフォーマット・`/etc/fstab` 登録・Samba ユーザーパスワード設定を自動実行しない（データ破壊防止のため、初回のみ `stacks/fileserver/setup_host.sh` を明示実行する）
+- `fileserver` はループバックイメージ作成・フォーマット・`/etc/fstab` 登録・Samba ユーザーパスワード設定を自動実行しない（データ破壊防止のため、初回のみ `stacks/fileserver/setup_host.sh` を明示実行する）

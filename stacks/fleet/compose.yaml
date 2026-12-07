@@ -3,6 +3,16 @@ services:
     image: mysql:8.4
     container_name: fleet-mysql
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
@@ -28,6 +38,15 @@ services:
     image: redis:7-alpine
     container_name: fleet-redis
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
     command:
       - redis-server
       - --appendonly
@@ -59,6 +78,10 @@ services:
     image: fleetdm/fleet:v4.95.0
     container_name: fleet
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       fleet-mysql:
         condition: service_healthy
