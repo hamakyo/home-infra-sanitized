@@ -25,6 +25,14 @@ models:
         tests:
           - unique
           - not_null
+      - name: cisa_known_exploit
+        tests:
+          - not_null
+      - name: priority_tier
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['kev', 'high_epss', 'critical', 'high', 'multi_host', 'standard']
   - name: mart_backup_compliance
     columns:
       - name: run_file
@@ -104,6 +112,12 @@ models:
           - unique
           - not_null
       - name: multi_host_cves
+        tests:
+          - not_null
+      - name: kev_cves
+        tests:
+          - not_null
+      - name: high_epss_cves
         tests:
           - not_null
   - name: mart_vulnerable_software_by_source
@@ -193,6 +207,14 @@ models:
         tests:
           - unique
           - not_null
+      - name: cisa_known_exploit
+        tests:
+          - not_null
+      - name: priority_tier
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['kev', 'high_epss', 'critical', 'high', 'multi_host', 'standard']
       - name: delta_status
         tests:
           - not_null
@@ -232,5 +254,61 @@ models:
           - unique
           - not_null
       - name: open_alerts
+        tests:
+          - not_null
+  - name: mart_cve_lifecycle
+    columns:
+      - name: cve
+        tests:
+          - unique
+          - not_null
+      - name: first_seen_date
+        tests:
+          - not_null
+      - name: last_seen_date
+        tests:
+          - not_null
+      - name: is_resolved
+        tests:
+          - not_null
+      - name: lifecycle_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['open', 'resolved']
+      - name: cisa_known_exploit
+        tests:
+          - not_null
+      - name: priority_tier
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['kev', 'high_epss', 'critical', 'high', 'multi_host', 'standard']
+      - name: max_hosts_count
+        tests:
+          - not_null
+  - name: mart_vulnerability_mttr
+    columns:
+      - name: mttr_key
+        tests:
+          - unique
+          - not_null
+      - name: scope
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['overall', 'priority_tier', 'daily']
+      - name: priority_tier
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['all', 'kev', 'high_epss', 'critical', 'high', 'multi_host', 'standard']
+      - name: metric_date
+        tests:
+          - not_null
+      - name: open_cves
+        tests:
+          - not_null
+      - name: resolved_cves
         tests:
           - not_null

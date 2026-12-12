@@ -14,7 +14,7 @@ from build_echo_status import JST, run_build, sanitize_infra_snapshot
 
 SAMPLE_INFRA = {
     "schema_version": 1,
-    "generated_at": "<sample-date>",
+    "generated_at": "1999-12-06T16:35:00+09:00",
     "overall_status": "ok",
     "alerts": [],
     "links": {
@@ -58,7 +58,7 @@ SAMPLE_INFRA = {
             "id": "backup_db",
             "label": "管理基盤 DB・設定 B2 バックアップ",
             "status": "ok",
-            "started_at": "<sample-date>",
+            "started_at": "1999-12-06T01:30:00+09:00",
             "hours_ago": 13.12,
             "detail": "snapshot 2383978cad83 / 月次check: ok",
         },
@@ -66,7 +66,7 @@ SAMPLE_INFRA = {
             "id": "backup_fileserver",
             "label": "ファイルサーバー重要データ B2 バックアップ",
             "status": "ok",
-            "started_at": "<sample-date>",
+            "started_at": "1999-12-06T01:30:00+09:00",
             "hours_ago": 12.84,
             "detail": "snapshot 7775555fa1d4",
         },
@@ -74,7 +74,7 @@ SAMPLE_INFRA = {
             "id": "repolica",
             "label": "Repolica Git 複製 (GitHub → GitLab)",
             "status": "ok",
-            "started_at": "<sample-date>",
+            "started_at": "1999-12-06T01:30:00+09:00",
             "hours_ago": 12.58,
             "detail": "healthy 2/2",
         },
@@ -82,7 +82,7 @@ SAMPLE_INFRA = {
             "id": "infra_dwh",
             "label": "Infra DWH・RAG 日次バッチ",
             "status": "ok",
-            "started_at": "<sample-date>",
+            "started_at": "1999-12-06T01:30:00+09:00",
             "hours_ago": 5.71,
             "detail": "dbt PASS=67 WARN=0 FAIL=0",
         },
@@ -97,7 +97,7 @@ SAMPLE_INFRA = {
 
 class BuildEchoStatusTest(unittest.TestCase):
     def test_sanitization_strips_all_internal_details(self) -> None:
-        now = dt.datetime(2026, 12, 6, 16, 40, 0, tzinfo=JST)
+        now = dt.datetime(1999, 12, 6, 16, 40, 0, tzinfo=JST)
         result = sanitize_infra_snapshot(SAMPLE_INFRA, now=now)
         serialized = json.dumps(result, ensure_ascii=False)
 
@@ -132,14 +132,14 @@ class BuildEchoStatusTest(unittest.TestCase):
             self.assertNotIn(token, serialized, f"Forbidden internal token leaked: {token}")
 
     def test_staleness_escalates_to_warn(self) -> None:
-        now = dt.datetime(2026, 12, 6, 17, 10, 0, tzinfo=JST)
+        now = dt.datetime(1999, 12, 6, 17, 10, 0, tzinfo=JST)
         result = sanitize_infra_snapshot(SAMPLE_INFRA, now=now)
         self.assertEqual(result["overall_status"], "warn")
         self.assertGreater(result["source_age_minutes"], 20.0)
         self.assertIn("監視データ更新遅延", result["alerts"])
 
     def test_active_problem_and_unhealthy_container(self) -> None:
-        now = dt.datetime(2026, 12, 6, 16, 40, 0, tzinfo=JST)
+        now = dt.datetime(1999, 12, 6, 16, 40, 0, tzinfo=JST)
         mutated = json.loads(json.dumps(SAMPLE_INFRA))
         mutated["overall_status"] = "error"
         mutated["zabbix"]["status"] = "warn"
@@ -147,7 +147,7 @@ class BuildEchoStatusTest(unittest.TestCase):
         mutated["zabbix"]["problems"] = [
             {
                 "severity": "4",
-                "clock": "<sample-date>",
+                "clock": "1999-12-06T16:12:00+09:00",
                 "host": "ubuntu-desktop",
                 "name": "High CPU on 100.64.0.10",
             }
@@ -165,7 +165,7 @@ class BuildEchoStatusTest(unittest.TestCase):
         self.assertIn("異常コンテナ 1 件", result["alerts"])
 
     def test_missing_source_produces_safe_error_payload(self) -> None:
-        now = dt.datetime(2026, 12, 6, 16, 40, 0, tzinfo=JST)
+        now = dt.datetime(1999, 12, 6, 16, 40, 0, tzinfo=JST)
         result = sanitize_infra_snapshot(None, now=now)
         self.assertEqual(result["overall_status"], "error")
         self.assertEqual(len(result["jobs"]), 4)

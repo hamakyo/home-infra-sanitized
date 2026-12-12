@@ -7,6 +7,11 @@
 {% if host_fileserver_enabled | default(false) | bool %}
 45 1 * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/backup/backup_fileserver.py >> {{ infra_home }}/.local/state/infra-backup/cron-fileserver.log 2>&1
 45 2 1 * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/backup/backup_fileserver.py --check >> {{ infra_home }}/.local/state/infra-backup/cron-fileserver.log 2>&1
+15 2 */2 * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/backup/cleanup_share.py >> {{ infra_home }}/.local/state/infra-backup/cron-share-cleanup.log 2>&1
+50 2 1 * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/backup/cleanup_share.py --check >> {{ infra_home }}/.local/state/infra-backup/cron-share-cleanup.log 2>&1
 {% endif %}
 0 2 * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/repolica/run_repolica.py >> {{ infra_home }}/.local/state/repolica/cron.log 2>&1
 */5 * * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/status/build_infra_status.py >> {{ infra_home }}/.local/state/portal/infra-cron.log 2>&1
+{% if host_echo_dashboard_enabled | default(false) | bool %}
+*/5 * * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/echo-dashboard/build_echo_status.py >> {{ infra_home }}/.local/state/echo-dashboard/cron.log 2>&1
+{% endif %}

@@ -28,6 +28,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+from common import convert_markdown_tables_for_discord
 from typing import Any
 
 JST = dt.timezone(dt.timedelta(hours=9))
@@ -364,7 +366,8 @@ def build_prompt(snapshot: dict[str, Any]) -> str:
         "- JSON にない数値・事実を推測や補完しないこと\n"
         "- ツール実行やファイル読み書きは一切行わず、与えられた JSON だけで回答すること\n"
         "- Discord 投稿向けに全体 1200 文字以内の見やすい Markdown にすること\n"
-        "- Zabbix で `Home/PC` グループ（macOS ノート PC / workstation-01）の疎通断・Ping 障害が出ている場合は、"
+        "- Markdown の表（| ... |）は Discord で表示が崩れるため使わず、見出しと箇条書きで書くこと\n"
+        "- Zabbix で `Home/PC` グループ（MacBook Air / workstation-01）の疎通断・Ping 障害が出ている場合は、"
         "スリープ・電源断による想定ノイズとして重大障害と分けて扱うこと\n"
         "- 出力構成:\n"
         "  1. 先頭行に総合判定（`🟢 正常` / `🟡 要確認` / `🔴 要対応`）と 1 行要約\n"
@@ -435,7 +438,8 @@ def invoke_opencode(container: str, model: str, prompt: str, timeout_sec: int) -
 
 
 def post_discord(webhook_url: str, content: str) -> tuple[bool, str]:
-    trimmed = content if len(content) <= 1900 else content[:1885] + "\n…(省略)"
+    formatted = convert_markdown_tables_for_discord(content)
+    trimmed = formatted if len(formatted) <= 1900 else formatted[:1885] + "\n…(省略)"
     body = json.dumps({"content": trimmed}).encode("utf-8")
     req = urllib.request.Request(
         webhook_url,
@@ -529,7 +533,7 @@ def main() -> int:
         header = f"📊 **ubuntu-desktop 日次ヘルス要約** ({now.strftime('%Y-%m-%d %H:%M JST')})"
         if result["ok"]:
             footer = f"\n\n_model: `{result['model']}` / {result['duration_sec']}s / cost: {result.get('cost')}_"
-            discord_message = f"{header}\n\n{result['summary']}{footer}"
+            discord_message = convert_markdown_tables_for_discord(f"{header}\n\n{result['summary']}{footer}")
         else:
             anomalies = snapshot["docker"].get("anomalies", [])
             zbx_count = snapshot["zabbix"].get("active_problems_count", "?")

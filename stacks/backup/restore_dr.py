@@ -506,7 +506,7 @@ $$;
     )
     restored_dbs.append("fleet")
 
-    # 6. Start all 8 stacks in dependency order
+    # 6. Start all 10 DR stacks in dependency order
     for stack in STACK_ORDER:
         run_cmd(["docker", "compose", "up", "-d"], cwd=REPO_ROOT / "stacks" / stack)
 

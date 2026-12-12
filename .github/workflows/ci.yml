@@ -1,0 +1,147 @@
+name: CI Quality Gate
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-and-inventory:
+    name: Python tests & inventory validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: python -m pip install --upgrade pip pyyaml
+
+      - name: Verify no plaintext .env files are tracked
+        run: |
+          tracked_envs=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.example$' || true)
+          if [ -n "$tracked_envs" ]; then
+            echo "ERROR: tracked secret .env files detected:"
+            echo "$tracked_envs"
+            exit 1
+          fi
+          echo "OK: no tracked .env files outside *.env.example"
+
+      - name: Validate external-services.yaml schema and secret hygiene
+        run: python3 scripts/validate_external_services.py
+
+      - name: Compile-check all tracked Python files
+        run: |
+          python3 - <<'PY'
+          import py_compile
+          import subprocess
+
+          files = [
+              p for p in subprocess.check_output(["git", "ls-files", "*.py"], text=True).splitlines()
+              if p.strip()
+          ]
+          for path in files:
+              py_compile.compile(path, doraise=True)
+          print(f"OK: py_compile passed for {len(files)} Python files")
+          PY
+
+      - name: Run all unit test suites
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          root = Path(".").resolve()
+          test_dirs = sorted({p.parent for p in root.rglob("test_*.py") if ".git" not in p.parts})
+          if not test_dirs:
+              raise SystemExit("ERROR: no test_*.py files found")
+
+          for test_dir in test_dirs:
+              rel = test_dir.relative_to(root)
+              print(f"=== unittest discover: {rel} ===")
+              proc = subprocess.run(
+                  [sys.executable, "-m", "unittest", "discover", "-s", str(rel), "-p", "test_*.py", "-v"],
+                  check=False,
+              )
+              if proc.returncode != 0:
+                  raise SystemExit(proc.returncode)
+          print(f"OK: all {len(test_dirs)} test directories passed")
+          PY
+
+  compose-and-ansible:
+    name: Compose config & Ansible syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ansible-core
+        run: python -m pip install --upgrade pip ansible-core
+
+      - name: Validate all Docker Compose stacks against .env.example
+        run: |
+          python3 - <<'PY'
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          compose_files = sorted(Path("stacks").glob("*/compose.yaml"))
+          if not compose_files:
+              raise SystemExit("ERROR: no stacks/*/compose.yaml files found")
+
+          with tempfile.TemporaryDirectory() as tmpdir:
+              tmp = Path(tmpdir)
+              for compose_file in compose_files:
+                  stack_dir = compose_file.parent
+                  env_example = stack_dir / ".env.example"
+                  if not env_example.is_file():
+                      raise SystemExit(f"ERROR: missing .env.example for {stack_dir}")
+
+                  ci_env = tmp / f"{stack_dir.name}.env"
+                  out_lines: list[str] = []
+                  for raw_line in env_example.read_text(encoding="utf-8").splitlines():
+                      stripped = raw_line.strip()
+                      if stripped and not stripped.startswith("#") and "=" in stripped:
+                          key, val = stripped.split("=", 1)
+                          if not val.strip():
+                              out_lines.append(f"{key}=ci-placeholder-value")
+                              continue
+                      out_lines.append(raw_line)
+                  ci_env.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+
+                  proc = subprocess.run(
+                      ["docker", "compose", "--env-file", str(ci_env), "-f", str(compose_file), "config", "--quiet"],
+                      capture_output=True,
+                      text=True,
+                  )
+                  if proc.returncode != 0:
+                      print(f"FAILED: {compose_file}\n{proc.stderr}")
+                      raise SystemExit(proc.returncode)
+                  print(f"OK: {compose_file}")
+          PY
+
+      - name: Validate Ansible playbooks syntax
+        working-directory: ansible
+        run: |
+          ansible-playbook site.yml --syntax-check
+          ansible-playbook playbooks/health_check.yml --syntax-check

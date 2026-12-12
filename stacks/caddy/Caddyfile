@@ -99,6 +99,22 @@
 	}
 
 
+	@mcp host mcp.home.example.com
+	handle @mcp {
+		# Tailscale-only + infra-rag-mcp native Bearer token (RAG_MCP_TOKEN).
+		# Expose /mcp only; abort /health and all other paths.
+		@mcp_endpoint path /mcp
+		handle @mcp_endpoint {
+			reverse_proxy infra-rag-mcp:8080 {
+				flush_interval -1
+			}
+		}
+
+		handle {
+			abort
+		}
+	}
+
 	handle {
 		abort
 	}

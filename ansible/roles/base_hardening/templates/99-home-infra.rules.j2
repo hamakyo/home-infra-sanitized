@@ -1,0 +1,28 @@
+# Managed by home-infra (Issue #12) - Minimal low-noise host audit rules
+# Buffer & failure policy (printk only; never panic headless home host)
+-D
+-b 2048
+-f 1
+
+# 1. Secret files (write/attribute changes only; avoids cron read-flood)
+-w {{ infra_repo_dir }}/stacks/{{ stack_name }}/.env -p wa -k home_infra_env
+{% endfor %}
+-w {{ infra_home }}/.config/gh/hosts.yml -p wa -k gh_auth_write
+
+# 2. SSH configuration & authorized keys
+-w /etc/ssh/sshd_config -p wa -k ssh_config
+-w /etc/ssh/sshd_config.d/ -p wa -k ssh_config
+-w {{ infra_home }}/.ssh/authorized_keys -p wa -k ssh_auth_keys
+
+# 3. Privilege / identity files
+-w /etc/sudoers -p wa -k sudoers_change
+-w /etc/sudoers.d/ -p wa -k sudoers_change
+-w /etc/passwd -p wa -k identity_files
+-w /etc/group -p wa -k identity_files
+-w /etc/shadow -p wa -k identity_files
+
+# 4. Interactive sudo & privilege escalation binaries
+-a always,exit -F path=/usr/bin/sudo -F perm=x -F auid>=1000 -F auid!=unset -k sudo_exec
+-a always,exit -F path=/usr/bin/su -F perm=x -F auid>=1000 -F auid!=unset -k priv_esc
+-a always,exit -F path=/usr/bin/passwd -F perm=x -F auid>=1000 -F auid!=unset -k priv_esc
+-a always,exit -F path=/usr/sbin/usermod -F perm=x -F auid>=1000 -F auid!=unset -k priv_esc

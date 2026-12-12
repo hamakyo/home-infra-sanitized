@@ -9,6 +9,8 @@
 - 正本（公開版）：
   - `docs/*.md`（設計・方針ドキュメント。1ドキュメント1トピック）
   - `docs/decisions/NNNN-<slug>.md`（連番の意思決定記録）
+  - `data/external-services.yaml`（外部 SaaS・NHI・`.env` キー構造の公開サンプル台帳。秘密値本体は禁止）
+  - `skills/home-infra-ops/`（本 repo 専用のエージェント作業スキル。手順・検証・スタック地図の公開リファレンス版）
   - `docs/diagrams/<name>.html`（[`caru-ini/stack-diagram`](https://github.com/caru-ini/stack-diagram) で作成した自己完結 HTML の構成図）
   - `README.md`（目次と全体像・構成サマリ。詳細は各ドキュメントに書く）
   - `stacks/`・`ansible/`（プレースホルダー統一済みの構成コード）

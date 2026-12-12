@@ -1,0 +1,10 @@
+[Unit]
+Description=Push minimal host auditd counters to Zabbix Trapper
+After=auditd.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {{ infra_repo_dir }}/stacks/zabbix/audit_to_zabbix.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=read-only

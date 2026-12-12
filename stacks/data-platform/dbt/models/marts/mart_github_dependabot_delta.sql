@@ -10,6 +10,18 @@ bounds AS (
         CASE WHEN COUNT(*) >= 2 THEN MIN(d) ELSE NULL END AS prev_date
     FROM recent_dates
 ),
+kev_ids AS (
+    SELECT DISTINCT UPPER(TRIM(cve_id)) AS cve_norm
+    FROM {{ source("raw", "cisa_kev_catalog") }}
+),
+latest_epss AS (
+    SELECT DISTINCT ON (UPPER(TRIM(cve)))
+        UPPER(TRIM(cve)) AS cve_norm,
+        epss_probability::double precision AS epss_probability,
+        epss_percentile::double precision AS epss_percentile
+    FROM {{ source("raw", "epss_scores") }}
+    ORDER BY UPPER(TRIM(cve)), snapshot_date::date DESC
+),
 latest AS (
     SELECT
         a.snapshot_date::date AS snapshot_date,
@@ -20,6 +32,9 @@ latest AS (
         a.cvss_score::double precision AS cvss_score,
         a.ghsa_id,
         a.cve_id,
+        (k.cve_norm IS NOT NULL) AS cisa_known_exploit,
+        e.epss_probability,
+        e.epss_percentile,
         a.package_ecosystem,
         a.package_name,
         a.manifest_path,
@@ -30,6 +45,10 @@ latest AS (
         NULLIF((a.created_at)::text, '')::timestamptz AS created_at
     FROM {{ source("raw", "github_dependabot_alerts") }} a
     INNER JOIN bounds b ON a.snapshot_date::date = b.latest_date
+    LEFT JOIN kev_ids k
+      ON NULLIF(UPPER(TRIM(COALESCE(a.cve_id, ''))), '') = k.cve_norm
+    LEFT JOIN latest_epss e
+      ON NULLIF(UPPER(TRIM(COALESCE(a.cve_id, ''))), '') = e.cve_norm
     WHERE LOWER(COALESCE(a.state, 'open')) = 'open'
 ),
 prev AS (
@@ -50,6 +69,9 @@ SELECT
     l.cvss_score,
     l.ghsa_id,
     l.cve_id,
+    l.cisa_known_exploit,
+    l.epss_probability,
+    l.epss_percentile,
     l.package_ecosystem,
     l.package_name,
     l.manifest_path,
@@ -66,7 +88,11 @@ SELECT
     CASE
         WHEN b.prev_date IS NOT NULL
          AND p.alert_number IS NULL
-         AND l.severity IN ('critical', 'high')
+         AND (
+             l.severity IN ('critical', 'high')
+             OR l.cisa_known_exploit
+             OR COALESCE(l.epss_probability, 0) >= 0.20
+         )
         THEN TRUE
         ELSE FALSE
     END AS is_actionable_delta
@@ -77,6 +103,8 @@ LEFT JOIN prev p
  AND l.alert_number = p.alert_number
 ORDER BY
     is_actionable_delta DESC,
+    l.cisa_known_exploit DESC,
+    l.epss_probability DESC NULLS LAST,
     CASE l.severity
         WHEN 'critical' THEN 1
         WHEN 'high' THEN 2

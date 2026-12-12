@@ -7,6 +7,7 @@ import datetime as dt
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -123,8 +124,120 @@ def invoke_opencode(container: str, model: str, prompt: str, timeout_sec: int) -
     }
 
 
+_ESCAPED_PIPE_PLACEHOLDER = "\x00ESCAPED_PIPE\x00"
+_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_SEP_CELL_RE = re.compile(r"^:?-{2,}:?$")
+
+
+def _split_table_row(line: str) -> list[str]:
+    escaped = line.replace("\\|", _ESCAPED_PIPE_PLACEHOLDER).strip()
+    if escaped.startswith("|"):
+        escaped = escaped[1:]
+    if escaped.endswith("|"):
+        escaped = escaped[:-1]
+    return [cell.replace(_ESCAPED_PIPE_PLACEHOLDER, "|").strip() for cell in escaped.split("|")]
+
+
+def _is_separator_row(line: str, expected_cols: int) -> bool:
+    if "|" not in line:
+        return False
+    cells = _split_table_row(line)
+    if len(cells) < 2 or len(cells) != expected_cols:
+        return False
+    return all(bool(_SEP_CELL_RE.match(cell)) for cell in cells)
+
+
+def _format_table_label(text: str) -> str:
+    if not text:
+        return ""
+    if text.startswith("**") and text.endswith("**") and len(text) > 4:
+        return text
+    return f"**{text}**"
+
+
+def convert_markdown_tables_for_discord(text: str) -> str:
+    """Convert GFM pipe tables into Discord-friendly bullet lists while preserving code fences."""
+    if "|" not in text:
+        return text
+
+    lines = text.splitlines()
+    out: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    i = 0
+    n = len(lines)
+
+    while i < n:
+        line = lines[i]
+        fence_match = _FENCE_RE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = marker[0]
+                fence_len = len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            out.append(line)
+            i += 1
+            continue
+
+        if not in_fence and i + 1 < n and "|" in line:
+            headers = _split_table_row(line)
+            if len(headers) >= 2 and _is_separator_row(lines[i + 1], len(headers)):
+                j = i + 2
+                body_rows: list[list[str]] = []
+                while j < n:
+                    candidate = lines[j]
+                    if not candidate.strip() or _FENCE_RE.match(candidate) or "|" not in candidate:
+                        break
+                    row_cells = _split_table_row(candidate)
+                    if not row_cells:
+                        break
+                    body_rows.append(row_cells)
+                    j += 1
+
+                if body_rows:
+                    for row in body_rows:
+                        padded = row + [""] * max(0, len(headers) - len(row))
+                        if len(headers) == 2:
+                            first, second = padded[0], padded[1]
+                            if first and second:
+                                out.append(f"- {_format_table_label(first)}: {second}")
+                            elif first:
+                                out.append(f"- {_format_table_label(first)}")
+                            elif second:
+                                out.append(f"- {second}")
+                        else:
+                            first = padded[0]
+                            details: list[str] = []
+                            for idx in range(1, len(headers)):
+                                val = padded[idx]
+                                if not val:
+                                    continue
+                                hdr = headers[idx]
+                                details.append(f"{hdr}: {val}" if hdr else val)
+                            if first and details:
+                                out.append(f"- {_format_table_label(first)}: {' / '.join(details)}")
+                            elif first:
+                                out.append(f"- {_format_table_label(first)}")
+                            elif details:
+                                out.append(f"- {' / '.join(details)}")
+                    i = j
+                    continue
+
+        out.append(line)
+        i += 1
+
+    return "\n".join(out)
+
+
 def post_discord(webhook_url: str, content: str) -> tuple[bool, str]:
-    trimmed = content if len(content) <= 1900 else content[:1885] + "\n…(省略)"
+    formatted = convert_markdown_tables_for_discord(content)
+    trimmed = formatted if len(formatted) <= 1900 else formatted[:1885] + "\n…(省略)"
     body = json.dumps({"content": trimmed}).encode("utf-8")
     req = urllib.request.Request(
         webhook_url,
@@ -219,7 +332,7 @@ def run_guarded_job(
             footer = (
                 f"\n\n_model: `{result['model']}` / {result['duration_sec']}s / cost: {result.get('cost')}_"
             )
-            discord_message = f"{header}\n\n{result['summary']}{footer}"
+            discord_message = convert_markdown_tables_for_discord(f"{header}\n\n{result['summary']}{footer}")
         else:
             discord_message = (
                 f"🔴 **{header_title} の生成に失敗** ({now.strftime('%Y-%m-%d %H:%M JST')})\n"

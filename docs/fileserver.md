@@ -22,7 +22,7 @@
 
 ### ディレクトリ分離
 
-- `/mnt/files/share`：通常共有・端末間の一時受け渡し用（B2 課金肥大を防ぐためバックアップ対象外）
+- `/mnt/files/share`：通常共有・端末間の一時受け渡し用（B2 課金肥大を防ぐため B2 対象外。1 日おきにローカル `restic` アーカイブへ退避後、最終更新から 48 時間以上経過したファイルを自動クリーンアップ）
 - `/mnt/files/important`：重要書類などの保管用（`restic` → Backblaze B2 `backup-home-infra-example/fileserver-important` へ毎朝 `01:45 JST` 日次暗号化バックアップ稼働中・リストア訓練済み）
 - `/mnt/files/lost+found`：`ext4` 標準のシステム修復用ディレクトリ（`root` 専用のため `veto files = /lost+found/` で SMB クライアントから非表示）
 
@@ -55,6 +55,11 @@
   ```bash
   python3 ~/dev/home-infra/stacks/backup/run_restic.py --fileserver snapshots --compact
   python3 ~/dev/home-infra/stacks/backup/run_restic.py --fileserver restore latest --target /tmp/restore-fileserver
+  ```
+- **`/mnt/files/share` の 1 日おきローカル `restic` 退避＆自動クリーンアップ（稼働中）**：[stacks/backup/cleanup_share.py](../stacks/backup/cleanup_share.py) が 1 日おき（`15 2 */2 * *`・`02:15 JST` サンプル設定）に `/mnt/files/share` をローカル `restic` リポジトリ（`/home/infra-admin/.local/share/home-infra/share-archive-restic`・`0700`・既存 `RESTIC_PASSWORD` を流用し AWS/B2 資格情報は除去）へスナップショット退避し、終了コード 0 と有効な `snapshot_id` を確認した後のみ **最終更新から 48 時間以上経過したファイル** を削除・空ディレクトリを整理する（削除前の TOCTOU 再照合・未マウント時停止・上限容量ガード `10 GiB`・直近 `30d` 保持の自動 `forget --prune`・毎月 1 日 `02:50 JST` に `--check` 実行）。選定経緯は [決定記録](decisions/0027-fileserver-share-local-restic-cleanup.md) を参照。復元手順：
+  ```bash
+  python3 ~/dev/home-infra/stacks/backup/run_restic.py --share-archive snapshots --compact
+  python3 ~/dev/home-infra/stacks/backup/run_restic.py --share-archive restore latest --target /tmp/restore-share
   ```
 - **Zabbix 監視**：`ubuntu-desktop` のネイティブ `zabbix-agent2` が `/` と `/mnt/files` の容量・inode（`vfs.fs.get[short]` LLD）および内蔵 SSD（`/dev/sda`）の SMART を監視し、`backup.fileserver.*` 5 項目で B2 退避の成否と鮮度を監視する
 - **再現・再適用手順**：

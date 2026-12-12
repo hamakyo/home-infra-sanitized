@@ -135,6 +135,8 @@ def main() -> int:
         violations.append("docs/audits/ directory must not exist in sanitized repository")
     if (ROOT / "stacks" / "portal").exists() or (ROOT / "docs" / "portal-design.md").exists():
         violations.append("personal ledger portal files must not exist in sanitized repository")
+    if (ROOT / "stacks" / "reviewdeck").exists():
+        violations.append("reviewdeck stack files must not exist in sanitized repository")
 
     decisions_dir = ROOT / "docs" / "decisions"
     if decisions_dir.exists():

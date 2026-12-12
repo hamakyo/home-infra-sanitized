@@ -272,7 +272,12 @@ def collect_host_configs(target_root: Path) -> dict[str, object]:
     etc_missing: list[str] = []
     for raw_path in HOST_ETC_FILES:
         src = Path(raw_path)
-        if not src.is_file():
+        try:
+            is_file = src.is_file()
+        except PermissionError:
+            etc_missing.append(f"{raw_path} (permission denied)")
+            continue
+        if not is_file:
             etc_missing.append(raw_path)
             continue
         dest = target_root / src.relative_to("/")

@@ -113,11 +113,12 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
 
 | コンポーネント | イメージ / 実装 | ネットワーク | リソース上限・実測 | 役割 |
 | --- | --- | --- | --- | --- |
-| **`infra-rag-mcp`** | Python 3.12-slim + Starlette/Uvicorn（非 root UID `10001`・`read_only: true`・`cap_drop: [ALL]`） | `infra-dwh-net` ＋ `rag-mcp-net` | 上限 `256m` / 実測 `32.5 MiB` | Read-Only Streamable HTTP MCP サーバー（`POST /mcp`・Bearer 認証必須・`GET /health`）。`rag_reader`（`default_transaction_read_only=on`）で `rag.*` / `mart.*` のみ参照 |
+| **`infra-rag-mcp`** | Python 3.12-slim + Starlette/Uvicorn（非 root UID `10001`・`read_only: true`・`cap_drop: [ALL]`） | `infra-dwh-net` ＋ `rag-mcp-net` ＋ `proxy` | 上限 `256m` / 実測 `32.5 MiB` | Read-Only Streamable HTTP MCP サーバー（`POST /mcp`・Bearer 認証必須・`GET /health`）。`rag_reader`（`default_transaction_read_only=on`）で `rag.*` / `mart.*` のみ参照。Caddy 経由で `https://mcp.home.example.com/mcp` のみ Tailscale 閉域開放（`/health` 等は `abort` 遮断） |
 | **`infra-dwh-pipeline`（Step 2 拡張）** | Step 1 イメージに `rag/`（`redact.py` / `search_lib.py` / `sync_rag.py` / `eval_rag.py`）を統合 | `infra-dwh-net`（非定常駐） | 上限 `768m` / 待機 `0 MiB` | `04:00 JST` の Step 1 完了直後に RAG 増分同期 → 12 問ゴールデン評価 → Zabbix Trapper 送信（計 9 指標）を一気通貫実行 |
 
 - **PostgreSQL 最小権限ロール（`rag_reader`）**：`rag.*` と `mart.*` の `SELECT` のみ許可し、`raw.*` / `stg.*` / `public` と一切の書き込み（`INSERT` / `UPDATE` / `DELETE`）を拒否（実機テストで `permission denied` 確認済み）
-- **隔離境界の維持**：`opencode` は `opencode-proxy` と **`rag-mcp-net`** のみに接続し、`infra-dwh-net` へは接続しない（`opencode` コンテナ内から `infra-dwh-postgres` が名前解決不可であることを実機検証済み）
+- **隔離境界の維持**：`opencode` は `opencode-proxy` と **`rag-mcp-net`** のみに接続し、`infra-dwh-net`・`proxy` のいずれへも接続しない（`opencode` コンテナ内から `infra-dwh-postgres`・`zabbix-web` が名前解決不可であることを実機検証済み）
+- **管理端末からの接続**：`https://mcp.home.example.com/mcp`（Tailscale 閉域＋`RAG_MCP_TOKEN` Bearer 認証・`/mcp` 以外は Caddy `abort`）へ、`~/.config/home-infra/infra-rag-mcp.env`（`chmod 600`）を読む標準ライブラリ製 stdio ブリッジ [`scripts/infra_rag_mcp_bridge.py`](../scripts/infra_rag_mcp_bridge.py) 経由で接続できる（[決定記録](decisions/0031-infra-rag-mcp-tailscale-exposure.md)）
 
 ### ガバナンス・同期・評価パイプライン（`rag` スキーマ）
 
@@ -141,7 +142,7 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
 - **MCP ツール（`infra-rag-mcp`・Streamable HTTP JSON-RPC 2.0）**：
   - `search_home_infra_knowledge(query, top_k=5, source_type?)`：出典パス・文書状態・見出し・スコア付きで RRF ハイブリッド検索結果を返却
   - `get_infra_governance_snapshot()`：Step 1 `mart.*` から最新の日次 KPI・資産突合・ID/MFA ポスチャー・バックアップ履歴・重要脆弱性サマリを返却
-  - `get_vulnerability_delta_report(limit=15, include_baseline=false)`（追加・Dependabot 統合）：`mart_vulnerability_delta`・`mart_vulnerable_software_delta`・`mart_vulnerable_software_by_source`・`mart_github_dependabot_delta`・`mart_github_dependabot_by_repo` から端末側および GitHub Dependabot の前日比差分を返却（`WF05`・隔離 OpenCode 共通）
+  - `get_vulnerability_delta_report(limit=15, include_baseline=false)`（Dependabot・KEV/EPSS/MTTR 統合）：`mart_vulnerability_delta`・`mart_vulnerability_posture`・`mart_vulnerability_mttr`・`mart_vulnerable_software_delta`・`mart_vulnerable_software_by_source`・`mart_github_dependabot_delta`・`mart_github_dependabot_by_repo` から端末側および GitHub Dependabot の前日比差分・CISA KEV/EPSS 上位指標・MTTR サマリを返却（`WF05`・隔離 OpenCode・管理端末共通）
   - OpenCode 側検証：`opencode mcp list` で `infra-rag connected` を確認し、`opencode run --agent batch` から両ツールを自動呼び出しして出典付き回答（UGREEN DXP4800 Plus 選定理由＋ライブ MFA カバレッジ `100.0%` 等）を取得できることを実機確認済み
 - **Grafana Provisioning ダッシュボード**：`Infra RAG Governance & Retrieval Quality`（`uid: infra-rag-governance-v1`・9 パネル：インデックス文書/チャンク数・`Hit@1` / `Hit@3` / `MRR@5`・漏洩件数・評価トレンド・質問別ランキング・文書一覧）を `https://bi.home.example.com` へ自動配備
 - **Zabbix Trapper 監視（計 9 アイテム・4 トリガー）**：Step 1 の 5 アイテムに加え、`infra.rag.status` / `infra.rag.chunks` / `infra.rag.hit_at_3` / `infra.rag.leakage` と 2 トリガー（同期・評価異常、および秘密情報漏洩検知または `Hit@3 < 80%`）を追加し、`processed: 9; failed: 0` を確認済み
@@ -173,8 +174,8 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
    - 決定論的リスク判定（`high`/`medium`/`low`）＋`infra-rag-mcp`＋さくらの AI Engine 初動評価 → Discord 即時警告。`high` 事象のみ `example-user/home-infra-sanitized` へ `security` / `automated-triage` Issue を同日重複抑止付きで自動起票（Issue `#16` で E2E 検証済み・想定削減工数 `10 分/回`、[決定記録](decisions/0020-n8n-wf03-authentik-audit-and-wf04-postmortem.md)）
 4. **`WF04: 障害復旧後ポストモーテム下書き自動生成`（`wf04-incident-postmortem-draft.json`・ 追加）**
    - `WF01` 復旧クローズ後（`Average` 以上または `force_postmortem=true`）または手動 `POST /webhook/incident-postmortem` から起動。対象 Issue の本文・全コメント・継続時間・設計書 RAG を収集し、事実と推定を分けたポストモーテム下書きを Issue コメントへ自動追記（`<!-- wf04-postmortem-draft -->` 冪等ガード付き・Issue `#15` で E2E 検証済み・想定削減工数 `20 分/回`）
-5. **`WF05: 新規高リスク CVE 差分検知＆パッチ手順自動起票`（`wf05-cve-delta-patch-triage.json`・ 追加）**
-   - 毎朝 `04:25 JST` または `POST /webhook/cve-triage` から `infra-rag-mcp`（`get_vulnerability_delta_report`）で前日比の Fleet 優先 CVE（`kev`/`critical`/`high`/`multi_host`）・脆弱パッケージ差分および **GitHub Dependabot `CRITICAL`/`HIGH` 新規差分**（`raw.github_dependabot_alerts`・個人情報リポジトリ除外・初回 `baseline` 扱いで過去バックログ誤報を防止）を取得。差分ゼロ時は LLM・通知をスキップし、差分検知時（または `force_triage=true`）のみさくらの AI Engine で `apt`/`brew`/`npm`/`pip`/`winget`/GitHub 依存更新コマンドを生成して `example-user/home-infra-sanitized` へ ISO 週単位の重複抑止付き `vulnerability` Issue を起票・Discord 通知（想定削減工数 `15 分/回`、[WF05 決定記録](decisions/0021-n8n-wf05-cve-delta-patch-triage.md) / [Dependabot 統合決定記録](decisions/0022-github-dependabot-dwh-and-wf05.md)）
+5. **`WF05: 新規高リスク CVE 差分検知＆パッチ手順自動起票`（`wf05-cve-delta-patch-triage.json`）**
+   - 毎朝 `04:25 JST` または `POST /webhook/cve-triage` から `infra-rag-mcp`（`get_vulnerability_delta_report`）で前日比の Fleet 優先 CVE（`kev`/`high_epss`/`critical`/`high`/`multi_host`）・CISA KEV/EPSS 上位指標・CVE MTTR サマリ・脆弱パッケージ差分および **GitHub Dependabot `CRITICAL`/`HIGH` 新規差分**（`raw.github_dependabot_alerts`・個人情報リポジトリ除外・初回 `baseline` 扱いで過去バックログ誤報を防止）を取得。差分ゼロ時は LLM・通知をスキップし、差分検知時（または `force_triage=true`）のみさくらの AI Engine（`timeout=120000`・`max_tokens=10000`）で一括更新禁止・対象指定の安全な個別更新コマンドを生成して `example-user/home-infra-sanitized` へ ISO 週単位の重複抑止付き `vulnerability` Issue を起票・Discord 通知（想定削減工数 `15 分/回`、[WF05 決定記録](decisions/0021-n8n-wf05-cve-delta-patch-triage.md) / [Dependabot 統合決定記録](decisions/0022-github-dependabot-dwh-and-wf05.md) / [個別更新方針](decisions/0024-wf05-targeted-patch-command-policy.md) / [KEV/EPSS・MTTR 決定記録](decisions/0025-dwh-kev-epss-and-cve-mttr.md)）
 
 ### 定量 ROI 計測パイプライン（`dlt` → `dbt` → Grafana）
 
@@ -221,3 +222,15 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
   - **`GitHub Activity & Repo Analytics` 拡張**（`uid: infra-github-analytics-v1`・15 → 20 パネル）：時間帯別（JST 0〜23 時）＆曜日別コミット分布・マージ済み PR リードタイム一覧・最終 push 経過日数別（放置リスク）分布・リポジトリサイズ上位 10 を追加
   - **`AI / LLM Operations & Free Quota`**（`uid: infra-ai-llm-ops-v1`・11 パネル）：当月さくらの AI 呼び出し数・無料枠消化率・OpenCode 主系成功率・フォールバック回数・RAG キャッシュ率・日別 API 呼び出し推移・トークン消費（Input/Output/Reasoning）・ジョブ別実行時間・DWH パイプライン＆`dbt` テスト推移・ジョブ別集計・直近実行履歴
   - **`Unified Data Protection (B2 & Repolica)`**（`uid: infra-data-protection-v1`・10 パネル）：保全系統健全数（`3/3`）・3 系統の最新成功経過時間・ファイルサーバー保護容量（GiB）・3 系統サマリー・ファイルサーバー保護容量＆ファイル数推移・3 系統実行時間推移（対数スケール）・Repolica リポジトリ別 ref 複製状態・直近 30 件履歴
+
+## Step 7：CISA KEV・FIRST EPSS 日次取込 ＆ CVE ライフサイクル・MTTR マート（構築済み・稼働中）
+
+無料公開の脅威インテリジェンス（CISA KEV カタログ＋FIRST EPSS API）を日次パイプラインへ組み込み、CVSS だけでは優先順位を付けにくい脆弱性を「悪用実証（KEV）・悪用確率（EPSS >= 20%）・解消リードタイム（MTTR）」で定量化した（[決定記録](decisions/0025-dwh-kev-epss-and-cve-mttr.md)）。
+
+- **`dlt` 拡張（`pipeline/ingest.py`）**：`raw.cisa_kev_catalog`（公式 JSON フィード）および `raw.epss_scores`（観測済み CVE のみ 100 件単位バッチ取得）を追加（`raw` 計 25 テーブル）
+- **`dbt` マート結合＆新規マート（計 37 モデル / `dbt test` `PASS=112 / WARN=0`）**
+  - `mart_vulnerability_posture`・`mart_vulnerability_delta`・`mart_vulnerability_trends_daily`・`mart_github_dependabot_delta` へ KEV・EPSS を結合し、`priority_tier` へ `kev`・`high_epss`（`>= 0.20`）を追加
+  - `mart_cve_lifecycle`（CVE 単位の初回/最終観測・解消・MTTR・滞留日数）および `mart_vulnerability_mttr`（全体／優先度別／日次の平均・中央値 MTTR）を追加
+- **Grafana・MCP・`WF05` 連携**
+  - **`Endpoint & Vulnerability Trends`**（`uid: infra-endpoint-vulnerability-v1`）を 11 → **19 パネル**へ拡張（全 8 ダッシュボード計 **98 パネル**）
+  - `infra-rag-mcp`（`get_vulnerability_delta_report`）と `WF05` へ KEV・高 EPSS・MTTR サマリを統合済み

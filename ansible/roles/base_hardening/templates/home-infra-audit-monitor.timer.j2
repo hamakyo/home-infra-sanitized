@@ -1,0 +1,11 @@
+[Unit]
+Description=Run home-infra auditd-to-Zabbix monitor every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=home-infra-audit-monitor.service
+
+[Install]
+WantedBy=timers.target

@@ -35,3 +35,6 @@
   - **L3 ルーター**：Yamaha RTX830
   - **L2 スイッチ**：Yamaha SWX2210-8G（ファンレス・非 PoE）
   - **無線 AP**：Yamaha WLX222（AC アダプタ `YPS-12HT` または PoE インジェクタ別途必要）
+- **25U ラック・Proxmox 検証機移設候補（将来構想・未購入）**：詳細は [rack-and-proxmox-plan.md](rack-and-proxmox-plan.md)、選定理由は [決定記録](decisions/0028-rack-25u-and-workstation-proxmox-migration.md)
+  - **ラック**：StarTech.com `4POSTRACK25U`（25U・4 ポストオープンフレーム・奥行調整 56.0〜101.7cm）
+  - **4U ケース＋レール**：SilverStone `RM41-506`（前面ホットスワップ重視時は `RM41-H08`）＋ `RMS06-22`（新メイン Windows 自作 PC 導入後に現行 `workstation-01` を移設し、手元の未使用 NVMe 256GB・外部 IP-KVM・DDR4 増設と合わせて Proxmox VE 検証機化）

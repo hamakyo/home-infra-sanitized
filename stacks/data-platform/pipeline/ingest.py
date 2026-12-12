@@ -9,6 +9,7 @@ import os
 import re
 import time
 from pathlib import Path
+from collections.abc import Iterable
 from typing import Any
 
 import dlt
@@ -24,6 +25,20 @@ HTTP_MAX_ATTEMPTS = 3
 HTTP_BACKOFF_BASE_SEC = 1.0
 HTTP_RETRY_AFTER_CAP_SEC = 30.0
 HTTP_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+CISA_KEV_URL = os.environ.get(
+    "CISA_KEV_URL",
+    "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+)
+FIRST_EPSS_URL = os.environ.get(
+    "FIRST_EPSS_URL",
+    "https://api.first.org/data/v1/epss",
+)
+EPSS_BATCH_SIZE = 100
+CVE_ID_RE = re.compile(r"^CVE-\d{4}-\d{4,}$", re.IGNORECASE)
+PUBLIC_FEED_HEADERS = {
+    "User-Agent": "home-infra-dwh/1.0",
+    "Accept": "application/json",
+}
 
 
 def env_req(key: str) -> str:
@@ -94,8 +109,14 @@ def _request_with_retry(
     raise RuntimeError(f"HTTP {method} {url} exhausted {max_attempts} attempts")
 
 
-def get_json(url: str, headers: dict[str, str], params: dict[str, Any] | None = None) -> Any:
-    resp = _request_with_retry("GET", url, headers=headers, params=params)
+def get_json(
+    url: str,
+    headers: dict[str, str],
+    params: dict[str, Any] | None = None,
+    *,
+    timeout: int = TIMEOUT,
+) -> Any:
+    resp = _request_with_retry("GET", url, headers=headers, params=params, timeout=timeout)
     resp.raise_for_status()
     return resp.json()
 
@@ -322,6 +343,25 @@ def ensure_empty_raw_tables(dsn: str) -> None:
         rag_leakage_violations BIGINT,
         ingested_at TIMESTAMPTZ
     );
+    CREATE TABLE IF NOT EXISTS raw.cisa_kev_catalog (
+        cve_id TEXT NOT NULL,
+        vendor_project TEXT,
+        product TEXT,
+        vulnerability_name TEXT,
+        date_added TEXT,
+        due_date TEXT,
+        known_ransomware_campaign_use TEXT,
+        catalog_version TEXT,
+        ingested_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS raw.epss_scores (
+        snapshot_date TEXT NOT NULL,
+        cve TEXT NOT NULL,
+        epss_probability DOUBLE PRECISION,
+        epss_percentile DOUBLE PRECISION,
+        model_date TEXT,
+        ingested_at TIMESTAMPTZ
+    );
 """
     conn = psycopg2.connect(dsn)
     conn.autocommit = True
@@ -438,8 +478,13 @@ def fleet_hosts():
         }
 
 
-@dlt.resource(name="fleet_vulnerabilities", write_disposition="merge", primary_key=["snapshot_date", "cve"], columns={"cvss_score": {"data_type": "double", "nullable": True}, "epss_probability": {"data_type": "double", "nullable": True}, "cisa_known_exploit": {"data_type": "bool", "nullable": True}})
-def fleet_vulnerabilities():
+_FLEET_VULNERABILITIES_CACHE: list[dict[str, Any]] | None = None
+
+
+def _load_fleet_vulnerabilities() -> list[dict[str, Any]]:
+    global _FLEET_VULNERABILITIES_CACHE
+    if _FLEET_VULNERABILITIES_CACHE is not None:
+        return _FLEET_VULNERABILITIES_CACHE
     base = env_req("FLEET_API_URL").rstrip("/")
     headers = {"Authorization": f"Bearer {env_req('FLEET_API_TOKEN')}"}
     data = get_json(
@@ -447,19 +492,30 @@ def fleet_vulnerabilities():
         headers,
         params={"per_page": 200, "order_key": "hosts_count", "order_direction": "desc"},
     )
+    rows: list[dict[str, Any]] = []
     for v in data.get("vulnerabilities") or []:
-        yield {
-            "snapshot_date": SNAPSHOT_DATE,
-            "cve": v.get("cve"),
-            "hosts_count": int(v.get("hosts_count") or 0),
-            "cvss_score": float(v["cvss_score"]) if v.get("cvss_score") is not None else None,
-            "epss_probability": float(v["epss_probability"]) if v.get("epss_probability") is not None else None,
-            "cisa_known_exploit": bool(v.get("cisa_known_exploit", False)),
-            "details_link": v.get("details_link"),
-            "created_at": v.get("created_at"),
-            "hosts_count_updated_at": v.get("hosts_count_updated_at"),
-            "ingested_at": INGESTED_AT,
-        }
+        rows.append(
+            {
+                "snapshot_date": SNAPSHOT_DATE,
+                "cve": v.get("cve"),
+                "hosts_count": int(v.get("hosts_count") or 0),
+                "cvss_score": float(v["cvss_score"]) if v.get("cvss_score") is not None else None,
+                "epss_probability": float(v["epss_probability"]) if v.get("epss_probability") is not None else None,
+                "cisa_known_exploit": bool(v.get("cisa_known_exploit", False)),
+                "details_link": v.get("details_link"),
+                "created_at": v.get("created_at"),
+                "hosts_count_updated_at": v.get("hosts_count_updated_at"),
+                "ingested_at": INGESTED_AT,
+            }
+        )
+    _FLEET_VULNERABILITIES_CACHE = rows
+    return rows
+
+
+@dlt.resource(name="fleet_vulnerabilities", write_disposition="merge", primary_key=["snapshot_date", "cve"], columns={"cvss_score": {"data_type": "double", "nullable": True}, "epss_probability": {"data_type": "double", "nullable": True}, "cisa_known_exploit": {"data_type": "bool", "nullable": True}})
+def fleet_vulnerabilities():
+    for row in _load_fleet_vulnerabilities():
+        yield row
 
 
 @dlt.resource(name="fleet_vulnerable_software", write_disposition="merge", primary_key=["snapshot_date", "software_id"])
@@ -1323,6 +1379,134 @@ def github_dependabot_alerts():
         yield row
 
 
+def normalize_cve_ids(raw_ids: Iterable[str | None]) -> list[str]:
+    cleaned: set[str] = set()
+    for item in raw_ids:
+        if not item:
+            continue
+        candidate = str(item).strip().upper()
+        if CVE_ID_RE.match(candidate):
+            cleaned.add(candidate)
+    return sorted(cleaned)
+
+
+def fetch_cisa_kev_catalog(url: str = CISA_KEV_URL) -> list[dict[str, Any]]:
+    try:
+        data = get_json(url, PUBLIC_FEED_HEADERS, timeout=30)
+    except Exception as exc:
+        print(f"WARN: CISA KEV fetch skipped: {exc}")
+        return []
+    if not isinstance(data, dict):
+        print("WARN: CISA KEV payload was not a JSON object; skipping")
+        return []
+    catalog_version = str(data.get("catalogVersion") or "").strip() or None
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for v in data.get("vulnerabilities") or []:
+        if not isinstance(v, dict):
+            continue
+        cve_id = str(v.get("cveID") or "").strip().upper()
+        if not cve_id or not CVE_ID_RE.match(cve_id) or cve_id in seen:
+            continue
+        seen.add(cve_id)
+        rows.append(
+            {
+                "cve_id": cve_id,
+                "vendor_project": str(v.get("vendorProject") or "").strip() or None,
+                "product": str(v.get("product") or "").strip() or None,
+                "vulnerability_name": str(v.get("vulnerabilityName") or "").strip()[:300] or None,
+                "date_added": str(v.get("dateAdded") or "").strip() or None,
+                "due_date": str(v.get("dueDate") or "").strip() or None,
+                "known_ransomware_campaign_use": str(v.get("knownRansomwareCampaignUse") or "").strip() or None,
+                "catalog_version": catalog_version,
+                "ingested_at": INGESTED_AT,
+            }
+        )
+    return rows
+
+
+def fetch_epss_scores(
+    cve_ids: Iterable[str | None],
+    url: str = FIRST_EPSS_URL,
+    batch_size: int = EPSS_BATCH_SIZE,
+) -> list[dict[str, Any]]:
+    normalized = normalize_cve_ids(cve_ids)
+    if not normalized:
+        return []
+    size = max(1, int(batch_size))
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    total_batches = (len(normalized) + size - 1) // size
+    for idx in range(total_batches):
+        batch = normalized[idx * size : (idx + 1) * size]
+        try:
+            data = get_json(url, PUBLIC_FEED_HEADERS, params={"cve": ",".join(batch)}, timeout=30)
+        except Exception as exc:
+            print(f"WARN: FIRST EPSS batch {idx + 1}/{total_batches} skipped: {exc}")
+            continue
+        if not isinstance(data, dict):
+            print(f"WARN: FIRST EPSS batch {idx + 1}/{total_batches} payload invalid; skipping")
+            continue
+        for item in data.get("data") or []:
+            if not isinstance(item, dict):
+                continue
+            cve = str(item.get("cve") or "").strip().upper()
+            if not cve or not CVE_ID_RE.match(cve) or cve in seen:
+                continue
+            try:
+                epss_prob = float(item["epss"]) if item.get("epss") is not None else None
+            except (TypeError, ValueError):
+                epss_prob = None
+            try:
+                epss_pct = float(item["percentile"]) if item.get("percentile") is not None else None
+            except (TypeError, ValueError):
+                epss_pct = None
+            seen.add(cve)
+            rows.append(
+                {
+                    "snapshot_date": SNAPSHOT_DATE,
+                    "cve": cve,
+                    "epss_probability": epss_prob,
+                    "epss_percentile": epss_pct,
+                    "model_date": str(item.get("date") or "").strip() or None,
+                    "ingested_at": INGESTED_AT,
+                }
+            )
+    return rows
+
+
+def _collect_observed_cves() -> list[str]:
+    candidates: list[str | None] = []
+    for row in _load_fleet_vulnerabilities():
+        candidates.append(row.get("cve"))
+    try:
+        for row in _load_github_bundle().get("dependabot_alerts") or []:
+            candidates.append(row.get("cve_id"))
+    except Exception as exc:
+        print(f"WARN: Dependabot CVE collection for EPSS skipped: {exc}")
+    return normalize_cve_ids(candidates)
+
+
+@dlt.resource(name="cisa_kev_catalog", write_disposition="merge", primary_key=["cve_id"])
+def cisa_kev_catalog():
+    for row in fetch_cisa_kev_catalog():
+        yield row
+
+
+@dlt.resource(
+    name="epss_scores",
+    write_disposition="merge",
+    primary_key=["snapshot_date", "cve"],
+    columns={
+        "epss_probability": {"data_type": "double", "nullable": True},
+        "epss_percentile": {"data_type": "double", "nullable": True},
+    },
+)
+def epss_scores():
+    for row in fetch_epss_scores(_collect_observed_cves()):
+        yield row
+
+
 def main() -> None:
     dsn = (
         f"postgresql://{env_req('PGUSER')}:{env_req('PGPASSWORD')}"
@@ -1360,6 +1544,8 @@ def main() -> None:
             github_workflow_runs(),
             github_traffic_daily(),
             github_dependabot_alerts(),
+            cisa_kev_catalog(),
+            epss_scores(),
         ]
     )
     info.raise_on_failed_jobs()

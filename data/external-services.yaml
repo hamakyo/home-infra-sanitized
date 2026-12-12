@@ -1,0 +1,754 @@
+# 自宅基盤が依存する外部 SaaS・外部フィード・NHI（Non-Human Identity）・.env キー構造の公開サンプル正本。
+# 禁止事項: API キー・PAT・パスワード・Webhook URL などの秘密値本体は一切記載しない。
+# 公開リファレンス版では実作業日時を除去し、日付フィールドはサンプル値（1999-01-01）または null としている。
+
+schema_version: 1
+updated_at: '1999-01-01'
+services:
+- id: svc-cloudflare
+  name: Cloudflare
+  category: dns_tls
+  criticality: tier1
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - stacks/caddy
+  manage_url: https://dash.cloudflare.com/
+  docs_refs:
+  - docs/identity-design.md
+  - docs/decisions/0007-reverse-proxy-caddy-wildcard-tls.md
+  note: '*.home.example.com の DNS only（Tailscale IP 向け A レコード）と Let''s Encrypt DNS-01
+    認証に使用。'
+- id: svc-letsencrypt
+  name: Let's Encrypt
+  category: dns_tls
+  criticality: tier1
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: anonymous_feed
+  auth_posture:
+    login_method: none
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: '1999-01-01'
+  dependencies:
+  - stacks/caddy
+  manage_url: https://letsencrypt.org/
+  docs_refs:
+  - docs/identity-design.md
+  note: Caddy の ACME クライアントが Cloudflare DNS-01 経由で *.home.example.com ワイルドカード証明書を自動取得・更新。人間アカウントなし。
+- id: svc-tailscale
+  name: Tailscale
+  category: network
+  criticality: tier1
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - ubuntu-desktop
+  - stacks/caddy
+  - ansible
+  manage_url: https://login.tailscale.com/admin/
+  docs_refs:
+  - docs/network.md
+  note: 'grants＋自動検証 tests の最小権限 ACL を適用済み。ubuntu-desktop（100.64.0.10）は tag:server
+    で KeyExpiry: None。'
+- id: svc-backblaze-b2
+  name: Backblaze B2
+  category: backup_storage
+  criticality: tier1
+  status: active
+  billing_model: usage_based
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - stacks/backup
+  - stacks/fileserver
+  manage_url: https://secure.backblaze.com/b2_buckets.htm
+  docs_refs:
+  - docs/backup-design.md
+  - docs/disaster-recovery.md
+  - docs/fileserver.md
+  note: restic の S3 互換オフサイト退避先。Object Lock 14 日 Governance・Lifecycle 15 日・KEEP_DAILY=14
+    で管理基盤 DB 7 本・.env・ホスト設定・/mnt/files/important を日次退避。
+- id: svc-github
+  name: GitHub
+  category: vcs
+  criticality: tier1
+  status: active
+  billing_model: freemium
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - stacks/data-platform
+  - stacks/n8n
+  - stacks/repolica
+  - stacks/opencode
+  manage_url: https://github.com/settings/personal-access-tokens
+  docs_refs:
+  - docs/data-platform-design.md
+  - docs/backup-design.md
+  note: 個人台帳と home-infra の正本・Dependabot・Issue 連携先。用途別に最小権限 Fine-grained PAT を分離し private-sensitive-repo
+    を除外境界としている。
+- id: svc-gitlab
+  name: GitLab.com
+  category: vcs
+  criticality: tier2
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - stacks/repolica
+  manage_url: https://gitlab.com/-/user_settings/personal_access_tokens
+  docs_refs:
+  - docs/backup-design.md
+  note: example-user/repolica により毎朝 04:00 JST に GitHub リポジトリを GitLab.com（example-user）へ日次複製＆ref
+    検証。
+- id: svc-jamf-now
+  name: Jamf Now
+  category: mdm
+  criticality: tier2
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - admin-laptop
+  - mobile-ios
+  manage_url: https://login.jamfnow.com/
+  docs_refs:
+  - docs/device-management-design.md
+  note: Apple MDM 無料枠。admin-laptop と mobile-ios の 2 台を登録済み（オープン登録オフ・OS 別ブループリント分離・FileVault
+    PRK 退避）。公開 API 非対応。
+- id: svc-apple-apns
+  name: Apple Push Certificates Portal
+  category: mdm
+  criticality: tier2
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - admin-laptop
+  - mobile-ios
+  manage_url: https://identity.apple.com/pushcert/
+  docs_refs:
+  - docs/device-management-design.md
+  note: Jamf Now 連携用の個人 Apple Account APNs 証明書発行元。1 年ごとに同一 Apple Account で更新必須（失効すると端末再登録が必要）。
+- id: svc-sakura-ai
+  name: さくらの AI Engine
+  category: ai_llm
+  criticality: tier2
+  status: active
+  billing_model: freemium
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - stacks/data-platform
+  - stacks/n8n
+  - stacks/opencode
+  manage_url: https://secure.sakura.ad.jp/
+  docs_refs:
+  - docs/data-platform-design.md
+  - docs/agent-runtime-design.md
+  note: RAG Embedding（multilingual-e5-large・国内 ZDR）、n8n WF01/WF04/WF05 トリアージ、隔離 OpenCode
+    の主系 LLM に利用。
+- id: svc-discord
+  name: Discord
+  category: notification
+  criticality: tier2
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: personal
+  auth_posture:
+    login_method: unverified
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: null
+  dependencies:
+  - stacks/zabbix
+  - stacks/n8n
+  - stacks/opencode
+  manage_url: https://discord.com/app
+  docs_refs:
+  - docs/monitoring-design.md
+  - docs/data-platform-design.md
+  - docs/agent-runtime-design.md
+  note: 'Zabbix（actionid: 3）・n8n（WF01〜WF05）・OpenCode 定時ジョブ 3 本の通知先。Markdown 表非対応のため箇条書き形式に統一。'
+- id: svc-cisa-kev-first-epss
+  name: CISA KEV / FIRST EPSS
+  category: threat_intel
+  criticality: tier3
+  status: active
+  billing_model: free
+  subscription_id: null
+  account_scope: anonymous_feed
+  auth_posture:
+    login_method: none
+    mfa_enabled: null
+    vault_ref: null
+    verified_at: '1999-01-01'
+  dependencies:
+  - stacks/data-platform
+  manage_url: https://www.cisa.gov/known-exploited-vulnerabilities-catalog
+  docs_refs:
+  - docs/decisions/0025-dwh-kev-epss-and-cve-mttr.md
+  - docs/data-platform-design.md
+  note: 認証不要の公開 JSON/API フィード。infra_dwh へ日次取込し脆弱性優先度付けと MTTR 計測に使用。
+nhis:
+- id: nhi-caddy-cloudflare-dns
+  service_id: svc-cloudflare
+  kind: api_token
+  status: active
+  owner_stack: stacks/caddy
+  scope_summary: Zone:DNS:Edit（home.example.com 限定）
+  storage:
+    host: ubuntu-desktop
+    path: stacks/caddy/.env
+    env_keys:
+    - CF_API_TOKEN
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: periodic_review
+  rotation_doc: docs/identity-design.md
+  note: Caddy の Let's Encrypt DNS-01 証明書自動更新に使用。
+- id: nhi-backup-b2-appkey
+  service_id: svc-backblaze-b2
+  kind: s3_key_pair
+  status: active
+  owner_stack: stacks/backup
+  scope_summary: Backblaze B2 退避用バケット読み書き（Object Lock 14 日 Governance 適用）
+  storage:
+    host: ubuntu-desktop
+    path: stacks/backup/.env
+    env_keys:
+    - AWS_ACCESS_KEY_ID
+    - AWS_SECRET_ACCESS_KEY
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: periodic_review
+  rotation_doc: docs/backup-design.md
+  note: backup_phase1_db.py・暫定ファイルサーバー退避・restore_dr.py で使用。
+- id: nhi-dwh-github-analytics
+  service_id: svc-github
+  kind: fine_grained_pat
+  status: active
+  owner_stack: stacks/data-platform
+  scope_summary: Read-only（Repository metadata / contents / issues / PRs / actions
+    / dependabot・private-sensitive-repo 除外）
+  storage:
+    host: ubuntu-desktop
+    path: stacks/data-platform/.env
+    env_keys:
+    - GITHUB_ANALYTICS_TOKEN
+    vault_ref: null
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: expiry_tracked
+  rotation_doc: docs/data-platform-design.md
+  note: GitHub 開発リズム分析と Dependabot アラート収集に使用。実際の有効期限は GitHub 設定画面で要確認。
+- id: nhi-n8n-github-issues
+  service_id: svc-github
+  kind: fine_grained_pat
+  status: active
+  owner_stack: stacks/n8n
+  scope_summary: 'example-user/home-infra-sanitized 限定（Issues: Read and write・private-sensitive-repo
+    は 404 で遮断確認済み）'
+  storage:
+    host: ubuntu-desktop
+    path: stacks/n8n/.env
+    env_keys:
+    - GITHUB_ISSUES_TOKEN
+    vault_ref: n8n_app DB（cred-github-issues 暗号化コピー併用）
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: expiry_tracked
+  rotation_doc: docs/decisions/0019-zabbix-n8n-wf01-github-incident-sync.md
+  note: WF01/WF03/WF04/WF05 の Issue 自動起票・重複抑止・クローズに使用。更新時は configure_github_issue_cred.py
+    で n8n へ再反映する。
+- id: nhi-repolica-github-token
+  service_id: svc-github
+  kind: pat
+  status: active
+  owner_stack: stacks/repolica
+  scope_summary: GitHub 複製対象リポジトリ読み取り
+  storage:
+    host: ubuntu-desktop
+    path: stacks/repolica/.env
+    env_keys:
+    - REPOLICA_GITHUB_TOKEN
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: expiry_tracked
+  rotation_doc: docs/backup-design.md
+  note: 毎朝 04:00 JST の Repolica ミラー取得に使用。
+- id: nhi-gh-cli-ubuntu
+  service_id: svc-github
+  kind: cli_token
+  status: active
+  owner_stack: ubuntu-desktop-host
+  scope_summary: ubuntu-desktop 上の gh CLI 非対話認証（chmod 600）
+  storage:
+    host: ubuntu-desktop
+    path: /home/infra-admin/.config/gh/hosts.yml
+    env_keys: []
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: periodic_review
+  rotation_doc: docs/agent-runtime-design.md
+  note: auditd の改ざん監視対象に含めている。
+- id: nhi-repolica-gitlab-token
+  service_id: svc-gitlab
+  kind: pat
+  status: active
+  owner_stack: stacks/repolica
+  scope_summary: GitLab.com（example-user）へのミラー push・プロジェクト同期
+  storage:
+    host: ubuntu-desktop
+    path: stacks/repolica/.env
+    env_keys:
+    - REPOLICA_GITLAB_TOKEN
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: expiry_tracked
+  rotation_doc: docs/backup-design.md
+  note: GitLab PAT は最大 1 年の有効期限制約があるため、確認後に expires_at を必ず登録する。
+- id: nhi-dwh-sakura-ai
+  service_id: svc-sakura-ai
+  kind: api_key
+  status: active
+  owner_stack: stacks/data-platform
+  scope_summary: RAG Embedding（multilingual-e5-large）呼び出し
+  storage:
+    host: ubuntu-desktop
+    path: stacks/data-platform/.env
+    env_keys:
+    - SAKURA_AI_API_KEY
+    vault_ref: null
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: periodic_review
+  rotation_doc: docs/data-platform-design.md
+  note: infra-dwh-pipeline の日次 RAG 埋め込みバッチで使用。
+- id: nhi-opencode-sakura-ai
+  service_id: svc-sakura-ai
+  kind: api_key
+  status: active
+  owner_stack: stacks/opencode
+  scope_summary: 隔離 OpenCode の主系 LLM 推論呼び出し
+  storage:
+    host: ubuntu-desktop
+    path: stacks/opencode/.env
+    env_keys:
+    - SAKURA_AI_API_KEY
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: periodic_review
+  rotation_doc: docs/agent-runtime-design.md
+  note: コンテナ環境変数経由で参照。
+- id: nhi-n8n-sakura-ai
+  service_id: svc-sakura-ai
+  kind: api_key
+  status: active
+  owner_stack: stacks/n8n
+  scope_summary: n8n WF01/WF04/WF05 の LLM トリアージ・パッチ案生成
+  storage:
+    host: ubuntu-desktop
+    path: n8n_app DB (cred-sakura-ai)
+    env_keys: []
+    vault_ref: n8n 暗号化クレデンシャル（N8N_ENCRYPTION_KEY で保護）
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: periodic_review
+  rotation_doc: docs/data-platform-design.md
+  note: n8n UI / API 経由で暗号化保管。n8n_app DB の日次 pg_dump に含まれる。
+- id: nhi-opencode-jobs-discord
+  service_id: svc-discord
+  kind: webhook
+  status: active
+  owner_stack: stacks/opencode
+  scope_summary: OpenCode 読み取り専用定時ジョブ 3 本の通知投稿
+  storage:
+    host: ubuntu-desktop
+    path: stacks/opencode/jobs/.env
+    env_keys:
+    - DISCORD_WEBHOOK_URL
+    vault_ref: null
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: on_compromise
+  rotation_doc: docs/agent-runtime-design.md
+  note: Webhook URL 自体が秘密情報のためチャット・git 出力厳禁。
+- id: nhi-n8n-discord-webhook
+  service_id: svc-discord
+  kind: webhook
+  status: active
+  owner_stack: stacks/n8n
+  scope_summary: n8n WF01〜WF05 の通知投稿
+  storage:
+    host: ubuntu-desktop
+    path: n8n_app DB (cred-discord-webhook)
+    env_keys: []
+    vault_ref: n8n 暗号化クレデンシャル（N8N_ENCRYPTION_KEY で保護）
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: on_compromise
+  rotation_doc: docs/data-platform-design.md
+  note: n8n ワークフロー全 5 本で共有。
+- id: nhi-zabbix-discord-webhook
+  service_id: svc-discord
+  kind: webhook
+  status: active
+  owner_stack: stacks/zabbix
+  scope_summary: 'Zabbix 警告以上アラートの Discord 通知（mediatypeid: 71 / actionid: 3）'
+  storage:
+    host: ubuntu-desktop
+    path: Zabbix DB (mediatypeid=71)
+    env_keys: []
+    vault_ref: Zabbix PostgreSQL DB 内（日次 pg_dump 対象）
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: on_compromise
+  rotation_doc: docs/monitoring-design.md
+  note: 'n8n WF01 連携（actionid: 7）とは分離運用。'
+- id: nhi-jamf-apns-cert
+  service_id: svc-apple-apns
+  kind: apns_certificate
+  status: active
+  owner_stack: apple-mdm
+  scope_summary: Jamf Now 向け Apple MDM プッシュ通知証明書（admin-laptop / mobile-ios）
+  storage:
+    host: jamf-now-saas
+    path: Jamf Now Web UI (APNs Certificate)
+    env_keys: []
+    vault_ref: null
+  issued_at: '1999-01-01'
+  expires_at: null
+  rotation_policy: annual_required
+  rotation_doc: docs/device-management-design.md
+  note: 1999-01-01 登録（年次更新リマインダー設定済み）。正確な有効期限日は Apple Push Certificates Portal で確認後に
+    expires_at へ記録する。
+- id: nhi-tailscale-ubuntu-node-key
+  service_id: svc-tailscale
+  kind: node_key
+  status: active
+  owner_stack: ubuntu-desktop-host
+  scope_summary: ubuntu-desktop（100.64.0.10・tag:server）Tailscale ノード鍵
+  storage:
+    host: ubuntu-desktop
+    path: /var/lib/tailscale/tailscaled.state
+    env_keys: []
+    vault_ref: null
+  issued_at: null
+  expires_at: null
+  rotation_policy: none_key_expiry_disabled
+  rotation_doc: docs/network.md
+  note: '常時稼働サーバーのため Tailscale Admin Console で KeyExpiry: None を設定済み。'
+env_files:
+- host: ubuntu-desktop
+  path: stacks/authentik/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: PG_PASS
+    classification: internal_secret
+  - name: AUTHENTIK_SECRET_KEY
+    classification: internal_secret
+- host: ubuntu-desktop
+  path: stacks/backup/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: AWS_ACCESS_KEY_ID
+    classification: external_nhi
+    nhi_id: nhi-backup-b2-appkey
+  - name: AWS_SECRET_ACCESS_KEY
+    classification: external_nhi
+    nhi_id: nhi-backup-b2-appkey
+  - name: RESTIC_REPOSITORY
+    classification: config
+  - name: RESTIC_PASSWORD
+    classification: internal_secret
+  - name: RESTIC_BIN
+    classification: config
+  - name: ZABBIX_HOST
+    classification: config
+  - name: ZABBIX_SERVER_CONTAINER
+    classification: config
+  - name: KEEP_DAILY
+    classification: config
+  - name: KEEP_WEEKLY
+    classification: config
+  - name: KEEP_MONTHLY
+    classification: config
+- host: ubuntu-desktop
+  path: stacks/caddy/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: CADDY_BIND_IP
+    classification: config
+  - name: CF_API_TOKEN
+    classification: external_nhi
+    nhi_id: nhi-caddy-cloudflare-dns
+- host: ubuntu-desktop
+  path: stacks/data-platform/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: POSTGRES_SUPERUSER
+    classification: config
+  - name: POSTGRES_SUPERUSER_PASSWORD
+    classification: internal_secret
+  - name: ETL_WRITER_PASSWORD
+    classification: internal_secret
+  - name: BI_READER_PASSWORD
+    classification: internal_secret
+  - name: GRAFANA_DB_PASSWORD
+    classification: internal_secret
+  - name: GF_SECURITY_ADMIN_USER
+    classification: config
+  - name: GF_SECURITY_ADMIN_PASSWORD
+    classification: internal_secret
+  - name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID
+    classification: internal_secret
+  - name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+    classification: internal_secret
+  - name: AUTHENTIK_API_URL
+    classification: config
+  - name: AUTHENTIK_API_TOKEN
+    classification: internal_secret
+  - name: NETBOX_API_URL
+    classification: config
+  - name: NETBOX_API_TOKEN
+    classification: internal_secret
+  - name: FLEET_API_URL
+    classification: config
+  - name: FLEET_API_TOKEN
+    classification: internal_secret
+  - name: ZABBIX_API_URL
+    classification: config
+  - name: ZABBIX_API_TOKEN
+    classification: internal_secret
+  - name: ZABBIX_TRAPPER_HOST
+    classification: config
+  - name: ZABBIX_SERVER_CONTAINER
+    classification: config
+  - name: RAG_READER_PASSWORD
+    classification: internal_secret
+  - name: RAG_MCP_TOKEN
+    classification: internal_secret
+  - name: SAKURA_AI_API_KEY
+    classification: external_nhi
+    nhi_id: nhi-dwh-sakura-ai
+  - name: RAG_EMBEDDING_MODEL
+    classification: config
+  - name: SAKURA_AI_BASE_URL
+    classification: config
+  - name: N8N_DB_PASSWORD
+    classification: internal_secret
+  - name: N8N_RO_PASSWORD
+    classification: internal_secret
+  - name: GITHUB_ANALYTICS_TOKEN
+    classification: external_nhi
+    nhi_id: nhi-dwh-github-analytics
+  - name: GITHUB_EXCLUDE_REPOS
+    classification: config
+- host: ubuntu-desktop
+  path: stacks/fleet/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: MYSQL_ROOT_PASSWORD
+    classification: internal_secret
+  - name: MYSQL_PASSWORD
+    classification: internal_secret
+  - name: FLEET_SERVER_PRIVATE_KEY
+    classification: internal_secret
+  - name: FLEET_AUTH_JWT_KEY
+    classification: internal_secret
+- host: ubuntu-desktop
+  path: stacks/n8n/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: DB_POSTGRESDB_PASSWORD
+    classification: internal_secret
+  - name: N8N_ENCRYPTION_KEY
+    classification: internal_secret
+  - name: N8N_WEBHOOK_TOKEN
+    classification: internal_secret
+  - name: GITHUB_ISSUES_TOKEN
+    classification: external_nhi
+    nhi_id: nhi-n8n-github-issues
+- host: ubuntu-desktop
+  path: stacks/netbox/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: POSTGRES_DB
+    classification: config
+  - name: POSTGRES_USER
+    classification: config
+  - name: DB_PASSWORD
+    classification: internal_secret
+  - name: REDIS_PASSWORD
+    classification: internal_secret
+  - name: REDIS_CACHE_PASSWORD
+    classification: internal_secret
+  - name: SECRET_KEY
+    classification: internal_secret
+  - name: API_TOKEN_PEPPER_1
+    classification: internal_secret
+  - name: REMOTE_AUTH_ENABLED
+    classification: config
+  - name: SOCIAL_AUTH_OIDC_KEY
+    classification: internal_secret
+  - name: SOCIAL_AUTH_OIDC_SECRET
+    classification: internal_secret
+  - name: LOGOUT_REDIRECT_URL
+    classification: config
+- host: ubuntu-desktop
+  path: stacks/opencode/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: OPENCODE_SERVER_USERNAME
+    classification: config
+  - name: OPENCODE_SERVER_PASSWORD
+    classification: internal_secret
+  - name: SAKURA_AI_API_KEY
+    classification: external_nhi
+    nhi_id: nhi-opencode-sakura-ai
+  - name: RAG_MCP_TOKEN
+    classification: internal_secret
+- host: ubuntu-desktop
+  path: stacks/opencode/jobs/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: DISCORD_WEBHOOK_URL
+    classification: external_nhi
+    nhi_id: nhi-opencode-jobs-discord
+  - name: ZABBIX_API_URL
+    classification: config
+  - name: ZABBIX_API_TOKEN
+    classification: internal_secret
+  - name: OPENCODE_CONTAINER
+    classification: config
+  - name: OPENCODE_PRIMARY_MODEL
+    classification: config
+  - name: OPENCODE_FALLBACK_MODEL
+    classification: config
+  - name: OPENCODE_TIMEOUT_SEC
+    classification: config
+  - name: OPENCODE_MAX_DAILY_RUNS
+    classification: config
+  - name: OPENCODE_LOG_DIR
+    classification: config
+  - name: NETBOX_API_URL
+    classification: config
+  - name: NETBOX_API_TOKEN
+    classification: internal_secret
+  - name: FLEET_API_URL
+    classification: config
+  - name: FLEET_API_TOKEN
+    classification: internal_secret
+- host: ubuntu-desktop
+  path: stacks/repolica/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: REPOLICA_GITHUB_TOKEN
+    classification: external_nhi
+    nhi_id: nhi-repolica-github-token
+  - name: REPOLICA_GITLAB_TOKEN
+    classification: external_nhi
+    nhi_id: nhi-repolica-gitlab-token
+- host: ubuntu-desktop
+  path: stacks/zabbix/.env
+  expected_mode: '0600'
+  backed_up_to_b2: true
+  keys:
+  - name: ZBX_BIND_IP
+    classification: config
+  - name: POSTGRES_DB
+    classification: config
+  - name: POSTGRES_USER
+    classification: config
+  - name: POSTGRES_PASSWORD
+    classification: internal_secret
+  - name: ZBX_SERVER_NAME
+    classification: config
+  - name: TZ
+    classification: config
+- host: admin-laptop
+  path: ~/.config/home-infra/ansible-netbox.env
+  expected_mode: '0600'
+  backed_up_to_b2: false
+  keys:
+  - name: NETBOX_API
+    classification: config
+  - name: NETBOX_TOKEN
+    classification: internal_secret
+- host: admin-laptop
+  path: ~/.config/home-infra/infra-rag-mcp.env
+  expected_mode: '0600'
+  backed_up_to_b2: false
+  keys:
+  - name: INFRA_RAG_MCP_URL
+    classification: config
+  - name: RAG_MCP_TOKEN
+    classification: internal_secret

@@ -13,6 +13,16 @@
     - { path: "{{ infra_home }}/.local/state/portal", mode: "0700" }
     - { path: "{{ infra_home }}/.local/state/portal/site", mode: "0755" }
 
+- name: Ensure Echo Show 5 dashboard state directories exist when enabled
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ infra_home }}/.local/state/echo-dashboard", mode: "0700" }
+    - { path: "{{ infra_home }}/.local/state/echo-dashboard/data", mode: "0755" }
+  when: host_echo_dashboard_enabled | default(false) | bool
+
 - name: Stat existing restic binary
   ansible.builtin.stat:
     path: "{{ infra_home }}/.local/bin/restic"

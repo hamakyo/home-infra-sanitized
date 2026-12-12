@@ -157,5 +157,144 @@ class TestIngestHttpRetry(unittest.TestCase):
         self.assertEqual(sleeps, [1.0, 2.0])
 
 
+
+class TestKevAndEpssIngest(unittest.TestCase):
+    def test_fetch_cisa_kev_catalog_parses_and_deduplicates(self):
+        payload = {
+            "catalogVersion": "2026.12.09",
+            "vulnerabilities": [
+                {
+                    "cveID": "cve-2024-3094",
+                    "vendorProject": "Tukaani",
+                    "product": "XZ Utils",
+                    "vulnerabilityName": "XZ Utils Backdoor",
+                    "dateAdded": "1999-03-29",
+                    "dueDate": "1999-04-19",
+                    "knownRansomwareCampaignUse": "Unknown",
+                },
+                {
+                    "cveID": "CVE-2024-3094",
+                    "vendorProject": "Duplicate",
+                },
+                {
+                    "cveID": "NOT-A-CVE",
+                    "vendorProject": "Invalid",
+                },
+                {
+                    "cveID": "",
+                },
+            ],
+        }
+        with mock.patch.object(
+            ingest.requests, "request", return_value=_FakeResponse(200, payload)
+        ) as req_mock:
+            rows = ingest.fetch_cisa_kev_catalog("https://example.test/kev.json")
+        self.assertEqual(req_mock.call_count, 1)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["cve_id"], "CVE-2024-3094")
+        self.assertEqual(rows[0]["vendor_project"], "Tukaani")
+        self.assertEqual(rows[0]["product"], "XZ Utils")
+        self.assertEqual(rows[0]["date_added"], "1999-03-29")
+        self.assertEqual(rows[0]["due_date"], "1999-04-19")
+        self.assertEqual(rows[0]["known_ransomware_campaign_use"], "Unknown")
+        self.assertEqual(rows[0]["catalog_version"], "2026.12.09")
+
+    def test_fetch_cisa_kev_catalog_handles_transient_error(self):
+        with mock.patch.object(
+            ingest.requests,
+            "request",
+            side_effect=[_FakeResponse(503), _FakeResponse(503), _FakeResponse(503)],
+        ), mock.patch.object(ingest.time, "sleep"):
+            rows = ingest.fetch_cisa_kev_catalog("https://example.test/kev.json")
+        self.assertEqual(rows, [])
+
+    def test_fetch_epss_scores_empty_makes_no_http_call(self):
+        with mock.patch.object(ingest.requests, "request") as req_mock:
+            rows = ingest.fetch_epss_scores(["", None, "GHSA-1234-5678"])
+        self.assertEqual(rows, [])
+        self.assertEqual(req_mock.call_count, 0)
+
+    def test_fetch_epss_scores_batches_100_and_parses_floats(self):
+        cves = [f"CVE-2025-{10000 + i}" for i in range(205)]
+        cves.append("cve-2025-10000")  # duplicate lowercase
+        cves.append("GHSA-xxxx-yyyy")  # non-CVE ignored
+
+        batch_sizes: list[int] = []
+
+        def fake_request(method, url, headers=None, params=None, json=None, timeout=None):
+            requested = [c for c in (params or {}).get("cve", "").split(",") if c]
+            batch_sizes.append(len(requested))
+            return _FakeResponse(
+                200,
+                {
+                    "status": "OK",
+                    "data": [
+                        {
+                            "cve": c,
+                            "epss": "0.425000000",
+                            "percentile": "0.972100000",
+                            "date": "1999-12-09",
+                        }
+                        for c in requested
+                    ],
+                },
+            )
+
+        with mock.patch.object(ingest.requests, "request", side_effect=fake_request):
+            rows = ingest.fetch_epss_scores(cves, "https://example.test/epss", batch_size=100)
+        self.assertEqual(batch_sizes, [100, 100, 5])
+        self.assertEqual(len(rows), 205)
+        self.assertAlmostEqual(rows[0]["epss_probability"], 0.425)
+        self.assertAlmostEqual(rows[0]["epss_percentile"], 0.9721)
+        self.assertEqual(rows[0]["model_date"], "1999-12-09")
+        self.assertEqual(rows[0]["snapshot_date"], ingest.SNAPSHOT_DATE)
+
+    def test_fetch_epss_scores_skips_failed_batch_and_keeps_others(self):
+        cves = [f"CVE-2025-{20000 + i}" for i in range(5)]
+        responses = [
+            _FakeResponse(502),
+            _FakeResponse(502),
+            _FakeResponse(502),
+            _FakeResponse(
+                200,
+                {
+                    "status": "OK",
+                    "data": [
+                        {"cve": "CVE-2025-20002", "epss": "0.15", "percentile": "0.80", "date": "1999-12-09"},
+                        {"cve": "CVE-2025-20003", "epss": "0.25", "percentile": "0.95", "date": "1999-12-09"},
+                    ],
+                },
+            ),
+            _FakeResponse(
+                200,
+                {
+                    "status": "OK",
+                    "data": [
+                        {"cve": "CVE-2025-20004", "epss": "0.01", "percentile": "0.30", "date": "1999-12-09"},
+                    ],
+                },
+            ),
+        ]
+        with mock.patch.object(ingest.requests, "request", side_effect=responses), mock.patch.object(
+            ingest.time, "sleep"
+        ):
+            rows = ingest.fetch_epss_scores(cves, "https://example.test/epss", batch_size=2)
+        self.assertEqual([r["cve"] for r in rows], ["CVE-2025-20002", "CVE-2025-20003", "CVE-2025-20004"])
+
+    def test_collect_observed_cves_merges_fleet_and_dependabot(self):
+        fleet_rows = [{"cve": "CVE-2024-0001"}, {"cve": "cve-2024-0002"}, {"cve": ""}]
+        gh_bundle = {
+            "dependabot_alerts": [
+                {"cve_id": "CVE-2024-0002"},
+                {"cve_id": "CVE-2025-9999"},
+                {"cve_id": ""},
+            ]
+        }
+        with mock.patch.object(ingest, "_load_fleet_vulnerabilities", return_value=fleet_rows), mock.patch.object(
+            ingest, "_load_github_bundle", return_value=gh_bundle
+        ):
+            out = ingest._collect_observed_cves()
+        self.assertEqual(out, ["CVE-2024-0001", "CVE-2024-0002", "CVE-2025-9999"])
+
 if __name__ == "__main__":
     unittest.main()

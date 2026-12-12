@@ -123,6 +123,7 @@ services:
     networks:
       - infra-dwh-net
       - rag-mcp-net
+      - proxy
 
   infra-dwh-pipeline:
     build:
@@ -170,7 +171,7 @@ services:
       N8N_RO_PASSWORD: ${N8N_RO_PASSWORD:-}
       GITHUB_ANALYTICS_TOKEN: ${GITHUB_ANALYTICS_TOKEN:-}
       GITHUB_ANALYTICS_OWNER: ${GITHUB_ANALYTICS_OWNER:-infra-admin}
-      GITHUB_EXCLUDE_REPOS: ${GITHUB_EXCLUDE_REPOS:-private-sensitive-repo}
+      GITHUB_EXCLUDE_REPOS: ${GITHUB_EXCLUDE_REPOS:-career}
     volumes:
       - /home/infra-admin/.local/state/infra-backup/runs:/backup-runs:ro
       - /home/infra-admin/.local/state/infra-backup/runs-fileserver:/fileserver-backup-runs:ro

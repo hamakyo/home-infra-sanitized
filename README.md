@@ -27,16 +27,27 @@
 - [監視基盤の設計（Zabbix）](docs/monitoring-design.md) — 状態： 構築済み（Zabbix 8.0 LTS・Discord 通知＋n8n WF01 AI トリアージ直結・SAML SSO 稼働中）
 - [デバイス管理の設計（Fleet・NetBox・Ansible）](docs/device-management-design.md) — 状態： 構築済み（NetBox v4.7・Fleet Free v4.95.0・Jamf Now 無料枠・Ansible ホスト構成管理稼働中）
 - [ID・秘密情報管理の設計（Authentik + 1Password）](docs/identity-design.md) — 状態： 構築済み（Authentik 2026.8.5・全 Web 窓口 SSO / Forward Auth＋Passkey パスワードレス＆MFA 強制・Break-glass 疎通完了）
+- [外部 SaaS・NHI（Non-Human Identity）管理の設計](docs/external-services-design.md) — 状態： 構築済み（`data/external-services.yaml` 公開サンプル台帳と検証スクリプト `validate_external_services.py` 整備済み）
 - [Echo Show 5 自宅基盤監視＋時計ダッシュボードの設計](docs/echo-dashboard-design.md) — 状態： 運用中（LAN 限定独立コンテナ `echo-dashboard`＋最小化 JSON 配信）
 - [隔離 AI エージェント実行基盤の設計（OpenCode）](docs/agent-runtime-design.md) — 状態： 構築済み（Step 1〜5 完了：OpenCode 1.19.6 隔離コンテナ・Authentik Forward Auth＋MFA・RAG MCP 連携・定時ジョブ 3 本稼働中）
-- [自宅インフラ 統制・可視化データ基盤の設計（Infra Data & AI Hub）](docs/data-platform-design.md) — 状態： 構築済み（Step 1〜Step 6＋Dependabot 統合完了：Grafana 8 画面 90 パネル・dbt 35 モデル 84 テスト・n8n WF01〜WF05 稼働中）
-- [暫定ファイルサーバーの構成（内蔵 SSD 50 GB ループバック）](docs/fileserver.md) — 状態： 運用中（内蔵 SSD 上限 50 GB ループバック `ext4`・Samba SMB3 暗号化強制・重要データ B2 日次退避）
+- [自宅インフラ 統制・可視化データ基盤の設計（Infra Data & AI Hub）](docs/data-platform-design.md) — 状態： 構築済み（Step 1〜Step 7 完了：CISA KEV/FIRST EPSS・CVE MTTR・Dependabot 統合・Grafana 8 画面 98 パネル・dbt 37 モデル 112 テスト・n8n WF01〜WF05・`infra-rag-mcp` Tailscale 閉域開放稼働中）
+- [暫定ファイルサーバーの構成（内蔵 SSD 50 GB ループバック）](docs/fileserver.md) — 状態： 運用中（内蔵 SSD 上限 50 GB ループバック `ext4`・Samba SMB3 暗号化強制・重要データ B2 日次退避・`share` 1 日おきローカル `restic` 退避＆48h クリーンアップ稼働中）
+- [25U ラック・Proxmox VE 検証機移設計画](docs/rack-and-proxmox-plan.md) — 状態： 設計（将来構想・未購入／未構築）
 - [データの置き場所の方針（YAML から DB へ）](docs/database-policy.md) — 状態： 方針（移行は未実施）
 
 ## 決定の記録（ADR）
 
 採用した案だけでなく、落とした案とその理由を連番で残している。
 
+- [ADR-0031 既存 infra-rag-mcp を Tailscale 閉域の /mcp 限定で開放し 0600 env 読込のローカル stdio ブリッジ経由でボット連携した](docs/decisions/0031-infra-rag-mcp-tailscale-exposure.md)
+- [ADR-0030 GitHub Actions に秘密情報不要のオフライン CI 品質ゲートを導入した](docs/decisions/0030-github-actions-ci-quality-gate.md)
+- [ADR-0029 home-infra の肥大化対策としてリポジトリ専用スキル home-infra-ops を先に整備し新規 MCP の別立ては見送った](docs/decisions/0029-home-infra-ops-skill.md)
+- [ADR-0028 25U ラック（4POSTRACK25U）向け Proxmox 検証機に既存 workstation-01 の 4U ラックマウント流用を選んだ](docs/decisions/0028-rack-25u-and-workstation-proxmox-migration.md)
+- [ADR-0027 ファイルサーバー share の 1 日おきクリーンアップにローカル restic 退避→削除方式（案 A）を選んだ](docs/decisions/0027-fileserver-share-local-restic-cleanup.md)
+- [ADR-0026 外部 SaaS・NHI 台帳を GitHub YAML 正本で 2 層分離管理し専用ツール追加を見送った](docs/decisions/0026-external-services-and-nhi-inventory.md)
+- [ADR-0025 infra_dwh に無料 CISA KEV・FIRST EPSS 日次取込と CVE 解消日・MTTR マートを追加した](docs/decisions/0025-dwh-kev-epss-and-cve-mttr.md)
+- [ADR-0024 端末ソフト・npm・Python の一括自動更新を行わず n8n WF05 の推奨コマンドを個別更新へ限定した](docs/decisions/0024-wf05-targeted-patch-command-policy.md)
+- [ADR-0023 ubuntu-desktop のホスト監査ログ監視に最小構成の auditd＋Zabbix 連携を選び fail2ban は不採用とした](docs/decisions/0023-host-audit-auditd-zabbix.md)
 - [ADR-0022 GitHub Dependabot アラートを infra_dwh と n8n WF05（CRITICAL/HIGH 差分）へ統合した](docs/decisions/0022-github-dependabot-dwh-and-wf05.md)
 - [ADR-0021 n8n に WF05（新規高リスク CVE 差分検知とパッチ手順自動起票）を追加した](docs/decisions/0021-n8n-wf05-cve-delta-patch-triage.md)
 - [ADR-0020 n8n に WF03（Authentik リアルタイム監査）と WF04（復旧後ポストモーテム自動生成）を追加した](docs/decisions/0020-n8n-wf03-authentik-audit-and-wf04-postmortem.md)
@@ -63,16 +74,20 @@
 ## 構成サマリ
 
 - **端末・ネットワーク**：PC 3 台・iOS 端末・IoT 機器・上流ルーター配下の二重 NAT 構成＋Tailscale 閉域メッシュ（最小権限 ACL・ノードタグ分離：[docs/devices.md](docs/devices.md)・[docs/network.md](docs/network.md)）
-- **Phase 1 管理基盤（Docker・権限最小化済み）**：**Caddy**（`*.home.example.com` ワイルドカード TLS・セキュリティヘッダ・Tailscale 限定）、**Zabbix 8.0 LTS**（Discord 通知＋n8n WF01 直結・SAML SSO）、**NetBox v4.7**（CMDB/IPAM・OIDC SSO）、**Fleet Free v4.95.0**（PC 3 台登録・SAML SSO）、**Authentik 2026.8.5**（全 Web 窓口 SSO / Forward Auth＋Passkey パスワードレス＆MFA 強制・Break-glass 疎通完了）、**OpenCode 1.19.6**（5 層隔離コンテナ・Authentik Forward Auth＋MFA・RAG MCP 連携・定時ジョブ 3 本）
-- **Infra 統制・可視化データ基盤＆自動化（Step 1〜Step 6＋Dependabot）**：`infra-dwh-postgres`（`pgvector/pgvector:0.8.7-pg17-trixie`）・`infra-dwh-grafana`（`grafana/grafana-oss:12.4.3`・Authentik OIDC SSO・Provisioning 8 ダッシュボード計 90 パネル・UI 直接保存＋Git 書戻し対応）・Read-Only RAG MCP サーバー `infra-rag-mcp`（知識検索・統制 KPI・Fleet/Dependabot 脆弱性差分ツール）・`n8n 2.48.7`（`WF01` Zabbix 障害トリアージ＆GitHub Issue 自動起票/重複抑止/復旧クローズ・`WF02` 日次統制ダイジェスト・`WF03` Authentik リアルタイム監査・`WF04` 復旧後ポストモーテム自動生成・`WF05` Fleet＋GitHub Dependabot 差分パッチ起票・ROI 定量計測）。毎朝 `04:00 JST`（サンプル設定）に非定常駐 `infra-dwh-pipeline`（`dlt`＋`dbt-core` 35 モデル 84 テスト＋RAG 増分同期・12 問評価）を実行
+- **Phase 1 管理基盤（Docker・権限最小化済み）**：**Caddy**（`*.home.example.com` ワイルドカード TLS・セキュリティヘッダ・Tailscale 限定）、**Zabbix 8.0 LTS**（3 ページ統合ダッシュボード・`auditd` ホスト監査ログ監視・Discord 通知＋n8n WF01 直結・SAML SSO）、**NetBox v4.7**（CMDB/IPAM・OIDC SSO）、**Fleet Free v4.95.0**（PC 3 台登録・SAML SSO）、**Authentik 2026.8.5**（全 Web 窓口 SSO / Forward Auth＋Passkey パスワードレス＆MFA 強制・Break-glass 疎通完了）、**OpenCode 1.19.6**（5 層隔離コンテナ・Authentik Forward Auth＋MFA・RAG MCP 連携・定時ジョブ 3 本）
+- **Infra 統制・可視化データ基盤＆自動化（Step 1〜Step 7）**：`infra-dwh-postgres`（`pgvector/pgvector:0.8.7-pg17-trixie`）・`infra-dwh-grafana`（`grafana/grafana-oss:12.4.3`・Authentik OIDC SSO・Provisioning 8 ダッシュボード計 98 パネル・UI 直接保存＋Git 書戻し対応）・Read-Only RAG MCP サーバー `infra-rag-mcp`（知識検索・統制 KPI・Fleet/Dependabot/KEV/EPSS/MTTR 差分ツール、`https://mcp.home.example.com/mcp` 限定の Tailscale 閉域開放＋`scripts/infra_rag_mcp_bridge.py` 経由接続対応）・`n8n 2.48.7`（`WF01`〜`WF05`・個別更新限定方針・ROI 定量計測）。毎朝 `04:00 JST`（サンプル設定）に非定常駐 `infra-dwh-pipeline`（`dlt`＋`dbt-core` 37 モデル 112 テスト＋RAG 増分同期・12 問評価）を実行
 - **LAN 限定監視ダッシュボード**：`stacks/echo-dashboard/`（独立 `caddy:2-alpine` 読取専用コンテナ・LAN サブネット限定・最小化 JSON 配信）
-- **バックアップ＆DR 体制**：管理基盤 DB 7 本＋全スタック `.env` 一式＋ホスト設定＋暫定ファイルサーバー重要データを `restic` で Backblaze B2（Object Lock 14 日 Governance）へ暗号化日次退避（Zabbix Trapper 監視・復元訓練済み）＋ GitHub → GitLab 日次複製・ref 検証＋[ansible/](ansible/)（NetBox 動的インベントリ＆DR 静的インベントリ）＋[stacks/backup/restore_dr.py](stacks/backup/restore_dr.py)
+- **バックアップ・DR・CI 品質ゲート**：管理基盤 DB 7 本＋全スタック `.env` 一式＋ホスト設定＋暫定ファイルサーバー重要データを `restic` で Backblaze B2（Object Lock 14 日 Governance）へ暗号化日次退避（Zabbix Trapper 監視・復元訓練済み）＋ `/mnt/files/share` の 1 日おきローカル `restic` 退避＆48h クリーンアップ ＋ GitHub → GitLab 日次複製・ref 検証 ＋ [ansible/](ansible/)（NetBox 動的インベントリ＆DR 静的インベントリ）＋ [stacks/backup/restore_dr.py](stacks/backup/restore_dr.py) ＋ 秘密情報不要のオフライン CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）
+- **外部 SaaS・NHI 台帳＆エージェントスキル**：[data/external-services.yaml](data/external-services.yaml)（秘密値非保持・`scripts/validate_external_services.py` 検証）とリポジトリ専用スキル [skills/home-infra-ops/](skills/home-infra-ops/) を整備済み
 - **Apple MDM 最小運用**：Jamf Now 無料枠（Apple Business なし・OS 別ブループリント分離・FileVault 個人復旧キー退避）
-- **導入予定（未購入）**：UPS（CyberPower `CP750PFCLCD JP`）、本番 NAS（UGREEN NASync DXP4800 Plus + WD Red Plus 8TB ×4）、ネットワーク刷新候補（Yamaha RTX830・SWX2210-8G・WLX222）
+- **導入予定（未購入）**：UPS（CyberPower `CP750PFCLCD JP`）、本番 NAS（UGREEN NASync DXP4800 Plus + WD Red Plus 8TB ×4）、ネットワーク刷新候補（Yamaha RTX830・SWX2210-8G・WLX222）、25U ラック（StarTech `4POSTRACK25U`）＋ 4U ケース（SilverStone `RM41-506`＋`RMS06-22`）
 
 ## スタック・ジョブ定義
 
-- [ansible/](ansible/) — Ubuntu ホスト構築・ハードニング（`vm.swappiness`・NIC チューニング・SMB3 暗号化強制）・Docker・Zabbix Agent・restic/cron・全スタック起動順・NetBox v4.7 動的インベントリ連携の Ansible IaC
+- [.github/workflows/ci.yml](.github/workflows/ci.yml)・[.github/workflows/sanitization-check.yml](.github/workflows/sanitization-check.yml) — オフライン CI 品質ゲート（`.env` 混入防止・`validate_external_services.py`・Python 構文＆全単体テスト・Compose 検証・Ansible 構文検証）およびサニタイズ＆`gitleaks` 検査
+- [skills/home-infra-ops/](skills/home-infra-ops/) — 本 repo 専用のエージェント作業スキル（`SKILL.md`＋`references/` 3 本の公開リファレンス版）
+- [data/](data/)・[scripts/](scripts/) — 外部 SaaS・NHI・`.env` キー構造の公開サンプル台帳（`data/external-services.yaml`）、スキーマ検証（`scripts/validate_external_services.py`）、管理端末向け Read-Only MCP stdio ブリッジ（`scripts/infra_rag_mcp_bridge.py`）、サニタイズ検査（`scripts/check_sanitized.py`）
+- [ansible/](ansible/) — Ubuntu ホスト構築・ハードニング（`auditd`・`vm.swappiness`・NIC チューニング・SMB3 暗号化強制）・Docker・Zabbix Agent・restic/cron・全スタック起動順・NetBox v4.7 動的インベントリ連携の Ansible IaC
 - [stacks/caddy/](stacks/caddy/) — リバースプロキシ・`*.home.example.com` ワイルドカード TLS（Cloudflare DNS-01）・セキュリティヘッダ
 - [stacks/zabbix/](stacks/zabbix/) — Zabbix 8.0 LTS + PostgreSQL 16 監視基盤（バックアップ監視・n8n WF01 Webhook 直結スクリプト含む）
 - [stacks/netbox/](stacks/netbox/) — NetBox v4.7 + PostgreSQL 18 + Valkey 9.1 機器・IP 台帳

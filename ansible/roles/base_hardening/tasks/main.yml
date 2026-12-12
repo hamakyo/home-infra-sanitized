@@ -207,3 +207,44 @@
   ansible.builtin.command: ufw --force enable
   when: "'Status: active' not in ufw_status.stdout"
   changed_when: true
+
+- name: Install auditd for minimal host security audit logging (Issue #12)
+  ansible.builtin.apt:
+    name: auditd
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Deploy minimal auditd rules (write-only secrets, SSH, sudoers, priv-esc)
+  ansible.builtin.template:
+    src: 99-home-infra.rules.j2
+    dest: /etc/audit/rules.d/99-home-infra.rules
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Reload auditd rules
+
+- name: Ensure auditd service is enabled and running
+  ansible.builtin.systemd:
+    name: auditd
+    enabled: true
+    state: started
+
+- name: Deploy systemd unit and 5-minute timer for auditd-to-Zabbix monitor
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - home-infra-audit-monitor.service
+    - home-infra-audit-monitor.timer
+  notify: Reload systemd daemon
+
+- name: Enable and start home-infra-audit-monitor.timer
+  ansible.builtin.systemd:
+    name: home-infra-audit-monitor.timer
+    enabled: true
+    state: started
+    daemon_reload: true

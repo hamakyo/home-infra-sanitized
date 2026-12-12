@@ -11,3 +11,11 @@
 - name: Apply e1000e NIC tuning
   ansible.builtin.command: "/etc/NetworkManager/dispatcher.d/99-{{ host_lan_interface }}-e1000e-tuning {{ host_lan_interface }} up"
   changed_when: true
+
+- name: Reload auditd rules
+  ansible.builtin.command: augenrules --load
+  changed_when: true
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true

@@ -71,8 +71,8 @@ TOOLS = [
     {
         "name": "get_vulnerability_delta_report",
         "description": (
-            "Return day-over-day Fleet vulnerability & vulnerable-software deltas from PostgreSQL mart.* "
-            "(mart_vulnerability_delta, mart_vulnerable_software_delta, mart_vulnerable_software_by_source) "
+            "Return day-over-day Fleet vulnerability & vulnerable-software deltas, CISA KEV / FIRST EPSS "
+            "enrichment, CVE MTTR summary, and GitHub Dependabot deltas from PostgreSQL mart.* "
             "for automated patch triage."
         ),
         "inputSchema": {
@@ -157,6 +157,7 @@ def tool_snapshot() -> dict[str, Any]:
 def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
     limit = max(1, min(int(args.get("limit") or 15), 50))
     include_baseline = bool(args.get("include_baseline", False))
+    top_kev_epss_limit = min(limit, 10)
     with db_connect() as conn:
         with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
             cur.execute(
@@ -166,7 +167,11 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
                     MAX(prev_snapshot_date) AS previous_snapshot_date,
                     COUNT(*) FILTER (WHERE delta_status IN ('new', 'hosts_increased')) AS delta_cve_count,
                     COUNT(*) FILTER (WHERE is_actionable_delta) AS delta_priority_cve_count,
-                    COUNT(*) FILTER (WHERE priority_tier IN ('kev', 'critical', 'high', 'multi_host')) AS total_priority_cves
+                    COUNT(*) FILTER (
+                        WHERE priority_tier IN ('kev', 'high_epss', 'critical', 'high', 'multi_host')
+                    ) AS total_priority_cves,
+                    COUNT(*) FILTER (WHERE cisa_known_exploit) AS kev_cve_count,
+                    COUNT(*) FILTER (WHERE COALESCE(epss_probability, 0) >= 0.20) AS high_epss_cve_count
                 FROM mart.mart_vulnerability_delta;
                 """
             )
@@ -183,15 +188,44 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
             cur.execute(
                 """
                 SELECT cve, priority_tier, hosts_count, prev_hosts_count, hosts_delta,
-                       cvss_score, cisa_known_exploit, delta_status, details_link
+                       cvss_score, epss_probability, epss_percentile,
+                       cisa_known_exploit, kev_due_date, kev_ransomware_use,
+                       delta_status, details_link
                 FROM mart.mart_vulnerability_delta
                 WHERE delta_status IN ('new', 'hosts_increased')
-                ORDER BY is_actionable_delta DESC, hosts_count DESC, cvss_score DESC NULLS LAST, cve
+                ORDER BY is_actionable_delta DESC, cisa_known_exploit DESC,
+                         epss_probability DESC NULLS LAST, hosts_count DESC, cvss_score DESC NULLS LAST, cve
                 LIMIT %s;
                 """,
                 (limit,),
             )
             delta_cves = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT cve, priority_tier, hosts_count, cvss_score,
+                       epss_probability, epss_percentile,
+                       cisa_known_exploit, kev_due_date, kev_ransomware_use
+                FROM mart.mart_vulnerability_posture
+                WHERE cisa_known_exploit OR epss_probability IS NOT NULL
+                ORDER BY cisa_known_exploit DESC, epss_probability DESC NULLS LAST,
+                         hosts_count DESC, cvss_score DESC NULLS LAST, cve
+                LIMIT %s;
+                """,
+                (top_kev_epss_limit,),
+            )
+            top_kev_epss_cves = [dict(r) for r in cur.fetchall()]
+            cur.execute(
+                """
+                SELECT metric_date, total_cves, open_cves, resolved_cves,
+                       kev_open_cves, high_epss_open_cves,
+                       avg_mttr_days, median_mttr_days, max_mttr_days,
+                       avg_open_age_days, max_open_age_days
+                FROM mart.mart_vulnerability_mttr
+                WHERE scope = 'overall'
+                LIMIT 1;
+                """
+            )
+            mttr_summary = dict(cur.fetchone() or {})
             cur.execute(
                 """
                 SELECT software_id, software_name, software_version, package_source,
@@ -220,10 +254,13 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
             if include_baseline:
                 cur.execute(
                     """
-                    SELECT cve, priority_tier, hosts_count, cvss_score, cisa_known_exploit, details_link
+                    SELECT cve, priority_tier, hosts_count, cvss_score,
+                           epss_probability, epss_percentile, cisa_known_exploit,
+                           kev_due_date, details_link
                     FROM mart.mart_vulnerability_delta
-                    WHERE priority_tier IN ('kev', 'critical', 'high', 'multi_host')
-                    ORDER BY hosts_count DESC, cvss_score DESC NULLS LAST, cve
+                    WHERE priority_tier IN ('kev', 'high_epss', 'critical', 'high', 'multi_host')
+                    ORDER BY cisa_known_exploit DESC, epss_probability DESC NULLS LAST,
+                             hosts_count DESC, cvss_score DESC NULLS LAST, cve
                     LIMIT %s;
                     """,
                     (limit,),
@@ -248,7 +285,9 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
                     MAX(prev_snapshot_date) AS prev_date,
                     COUNT(*) AS open_total,
                     COUNT(*) FILTER (WHERE severity IN ('critical', 'high')) AS open_critical_high,
-                    COUNT(*) FILTER (WHERE is_actionable_delta) AS delta_critical_high
+                    COUNT(*) FILTER (WHERE is_actionable_delta) AS delta_critical_high,
+                    COUNT(*) FILTER (WHERE cisa_known_exploit) AS kev_count,
+                    COUNT(*) FILTER (WHERE COALESCE(epss_probability, 0) >= 0.20) AS high_epss_count
                 FROM mart.mart_github_dependabot_delta;
                 """
             )
@@ -265,11 +304,14 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
             cur.execute(
                 """
                 SELECT repo_name, alert_number, severity, cvss_score, ghsa_id, cve_id,
+                       cisa_known_exploit, epss_probability,
                        package_ecosystem, package_name, manifest_path,
                        vulnerable_version_range, first_patched_version, summary, html_url
                 FROM mart.mart_github_dependabot_delta
                 WHERE is_actionable_delta
-                ORDER BY CASE severity WHEN 'critical' THEN 1 ELSE 2 END, cvss_score DESC NULLS LAST, repo_name, alert_number
+                ORDER BY cisa_known_exploit DESC, epss_probability DESC NULLS LAST,
+                         CASE severity WHEN 'critical' THEN 1 ELSE 2 END,
+                         cvss_score DESC NULLS LAST, repo_name, alert_number
                 LIMIT %s;
                 """,
                 (limit,),
@@ -280,10 +322,13 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
                 cur.execute(
                     """
                     SELECT repo_name, alert_number, severity, cvss_score, ghsa_id, cve_id,
+                           cisa_known_exploit, epss_probability,
                            package_ecosystem, package_name, first_patched_version, summary, html_url
                     FROM mart.mart_github_dependabot_delta
-                    WHERE severity IN ('critical', 'high')
-                    ORDER BY CASE severity WHEN 'critical' THEN 1 ELSE 2 END, cvss_score DESC NULLS LAST, repo_name, alert_number
+                    WHERE severity IN ('critical', 'high') OR cisa_known_exploit OR COALESCE(epss_probability, 0) >= 0.20
+                    ORDER BY cisa_known_exploit DESC, epss_probability DESC NULLS LAST,
+                             CASE severity WHEN 'critical' THEN 1 ELSE 2 END,
+                             cvss_score DESC NULLS LAST, repo_name, alert_number
                     LIMIT %s;
                     """,
                     (limit,),
@@ -296,6 +341,10 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
         "delta_cve_count": int(cve_summary.get("delta_cve_count") or 0),
         "delta_priority_cve_count": int(cve_summary.get("delta_priority_cve_count") or 0),
         "total_priority_cves": int(cve_summary.get("total_priority_cves") or 0),
+        "kev_cve_count": int(cve_summary.get("kev_cve_count") or 0),
+        "high_epss_cve_count": int(cve_summary.get("high_epss_cve_count") or 0),
+        "top_kev_epss_cves": top_kev_epss_cves,
+        "mttr_summary": mttr_summary,
         "delta_software_count": int(sw_summary.get("delta_software_count") or 0),
         "total_tracked_software": int(sw_summary.get("total_tracked_software") or 0),
         "delta_cves": delta_cves,
@@ -308,6 +357,8 @@ def tool_vulnerability_delta(args: dict[str, Any]) -> dict[str, Any]:
         "github_dependabot_open_total": int(gh_summary.get("open_total") or 0),
         "github_dependabot_open_critical_high": int(gh_summary.get("open_critical_high") or 0),
         "github_dependabot_delta_critical_high_count": int(gh_summary.get("delta_critical_high") or 0),
+        "github_dependabot_kev_count": int(gh_summary.get("kev_count") or 0),
+        "github_dependabot_high_epss_count": int(gh_summary.get("high_epss_count") or 0),
         "github_dependabot_by_repo": gh_by_repo,
         "github_dependabot_delta_alerts": gh_delta_alerts,
         "github_dependabot_baseline_critical_high": gh_baseline_crit_high,

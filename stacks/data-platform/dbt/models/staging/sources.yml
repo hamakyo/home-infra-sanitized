@@ -25,3 +25,5 @@ sources:
       - name: repolica_repo_states
       - name: opencode_job_runs
       - name: dwh_pipeline_runs
+      - name: cisa_kev_catalog
+      - name: epss_scores

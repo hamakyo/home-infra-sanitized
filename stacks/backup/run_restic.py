@@ -7,6 +7,8 @@ Usage:
   python3 stacks/backup/run_restic.py restore latest --target /tmp/restore
   python3 stacks/backup/run_restic.py --fileserver snapshots
   python3 stacks/backup/run_restic.py --fileserver restore latest --target /tmp/restore-fileserver
+  python3 stacks/backup/run_restic.py --share-archive snapshots
+  python3 stacks/backup/run_restic.py --share-archive restore latest --target /tmp/restore-share
 """
 
 from __future__ import annotations
@@ -17,22 +19,30 @@ from pathlib import Path
 
 from backup_fileserver import derive_fileserver_cfg
 from backup_phase1_db import DEFAULT_ENV_FILE, build_restic_env, load_env_file, validate_restic_env
+from cleanup_share import build_local_restic_env, derive_share_archive_cfg
 
 
 def main() -> int:
     args = list(sys.argv[1:])
-    use_fileserver = False
+    mode = "infra"
     if args and args[0] == "--fileserver":
-        use_fileserver = True
+        mode = "fileserver"
+        args = args[1:]
+    elif args and args[0] == "--share-archive":
+        mode = "share-archive"
         args = args[1:]
 
     cfg = load_env_file(DEFAULT_ENV_FILE)
-    validate_restic_env(cfg)
-    if use_fileserver:
-        cfg = derive_fileserver_cfg(cfg)
+    if mode == "share-archive":
+        cfg = derive_share_archive_cfg(cfg)
+        env = build_local_restic_env(cfg)
+    else:
+        validate_restic_env(cfg)
+        if mode == "fileserver":
+            cfg = derive_fileserver_cfg(cfg)
+        env = build_restic_env(cfg)
 
     restic_bin = cfg.get("RESTIC_BIN") or str(Path.home() / ".local" / "bin" / "restic")
-    env = build_restic_env(cfg)
     os.execvpe(restic_bin, [restic_bin, *args], env)
 
 
