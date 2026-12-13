@@ -15,3 +15,6 @@
 {% if host_echo_dashboard_enabled | default(false) | bool %}
 */5 * * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/echo-dashboard/build_echo_status.py >> {{ infra_home }}/.local/state/echo-dashboard/cron.log 2>&1
 {% endif %}
+{% if host_env_sensor_enabled | default(false) | bool %}
+*/5 * * * * /usr/bin/python3 {{ infra_repo_dir }}/stacks/env-sensor/env_to_zabbix.py >> {{ infra_home }}/.local/state/env-sensor/cron.log 2>&1
+{% endif %}

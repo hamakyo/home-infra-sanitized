@@ -20,6 +20,7 @@
 | 上流ルーター（備付） | 上流ルーター / AP | NAT・DHCP `192.168.60.1`・上流 Wi-Fi 発信 | 宅内終端（二重 NAT 上流） | 上流有線 1000BASE-T → 既設ホームルーター WAN へ有線出力（[network.md](network.md) 参照） |
 | 既設ホームルーター | ルーター | 家庭用 Wi-Fi ルーター（ルーターモード） | 自宅 LAN ゲートウェイ（`192.168.50.1`） | 接続構成は [network.md](network.md) 参照 |
 | スマート電球（IoT） ×3 | スマート電球 | Wi-Fi 接続 IoT 機器 | 照明（IoT） | 将来 Yamaha 刷新時に専用 IoT VLAN へ分離予定 |
+| ELEGOO UNO R3 + DHT11 + LCD1602 + RGB LED | USB 環境センサー＋物理ステータス盤 | UNO R3 互換 + DHT11 + LCD1602 + RGB LED + ボタン | `ubuntu-desktop` 周辺の室内温湿度監視・液晶常時表示 | `ubuntu-desktop` へ USB-A↔USB-B 直結（`/dev/ttyACM0`・バスパワー 5V）し、LCD1602 3 ページ切替・RGB LED 夜間消灯（`00:00〜06:00 JST`）・Zabbix/DWH 5 分送信で稼働中（[stacks/env-sensor/](../stacks/env-sensor/)・[ADR-0033](decisions/0033-arduino-dht11-zabbix-env-sensor.md)） |
 
 ## 関連する別環境（参考）
 

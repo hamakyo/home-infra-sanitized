@@ -137,6 +137,8 @@ def main() -> int:
         violations.append("personal ledger portal files must not exist in sanitized repository")
     if (ROOT / "stacks" / "reviewdeck").exists():
         violations.append("reviewdeck stack files must not exist in sanitized repository")
+    if (ROOT / "stacks" / "hermes").exists():
+        violations.append("hermes stack files must not exist in sanitized repository")
 
     decisions_dir = ROOT / "docs" / "decisions"
     if decisions_dir.exists():

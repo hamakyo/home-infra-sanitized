@@ -23,6 +23,13 @@
     - { path: "{{ infra_home }}/.local/state/echo-dashboard/data", mode: "0755" }
   when: host_echo_dashboard_enabled | default(false) | bool
 
+- name: Ensure Arduino env-sensor state directory exists when enabled
+  ansible.builtin.file:
+    path: "{{ infra_home }}/.local/state/env-sensor"
+    state: directory
+    mode: "0700"
+  when: host_env_sensor_enabled | default(false) | bool
+
 - name: Stat existing restic binary
   ansible.builtin.stat:
     path: "{{ infra_home }}/.local/bin/restic"

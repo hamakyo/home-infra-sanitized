@@ -29,6 +29,7 @@
 | `スマート電球（IoT）` ×3 | 現行 | ICMP Ping | ネットワーク到達・死活 |
 | `restic` 日次バックアップ / GitHub nightly pull | 現行（Phase 1 DB 稼働中）／将来（NAS） | Zabbix Trapper / Sender | ジョブ終了コード、最終成功時刻（28h 未実行検知）、所要時間、ダンプ容量 |
 | `remote-vm-01`（外部 VM）（`100.64.0.20`） | 現行（外部） | Tailscale 経由（Agent 2 / ICMP） | 死活、リソース、別リポジトリ（外部 VM バックアップ） 稼働状況 |
+| `ELEGOO UNO R3 + DHT11 + LCD1602 + RGB LED`（`ubuntu-desktop` USB 直結） | 現行（室内環境） | USB シリアル → Zabbix Trapper / Sender（5 分 cron）＋本体 LCD1602 / RGB LED | 室内温度（`°C`）・相対湿度（`%`）・センサー読取状態・異常/無応答検知・本体液晶ローカル表示＋障害灯 |
 
 ## 配置と段階導入
 
@@ -42,6 +43,7 @@ NAS や Yamaha 機器の購入を待たず、手元の環境から段階的に�
    - **Phase 1 DB バックアップ監視（稼働中）**：[stacks/zabbix/configure_backup_monitoring.py](../stacks/zabbix/configure_backup_monitoring.py) で `ubuntu-desktop`（`Home/Server`）に Zabbix Trapper 5アイテム（`backup.phase1_db.status` / `last_success` / `duration_sec` / `dump_bytes` / `message`）と 2トリガー（失敗＝軽度の障害、28時間未成功＝警告）を登録済み。[stacks/backup/backup_phase1_db.py](../stacks/backup/backup_phase1_db.py) から `zabbix_sender` 経由で毎回送信し、異常時は Discord へ通知する
    - **ホスト監査ログ監視（`auditd`・稼働中）**：[stacks/zabbix/configure_audit_monitoring.py](../stacks/zabbix/configure_audit_monitoring.py) で `ubuntu-desktop` に Zabbix Trapper 5 アイテム（`audit.service.active` / `audit.events.critical` / `audit.events.sudo` / `audit.events.total` / `audit.events.summary`）と 3 トリガー（`auditd` 停止＝軽度、高リスク改ざん/昇格＝重度、15 分以内 `sudo` 10 回以上＝警告）を登録済み。最小ルール（`.env`・`hosts.yml`・SSH・`sudoers`・特権コマンド、`-p wa` 限定・`fail2ban` 不採用）と 5 分周期タイマー（`home-infra-audit-monitor.timer` → [stacks/zabbix/audit_to_zabbix.py](../stacks/zabbix/audit_to_zabbix.py)）を Ansible `base_hardening` へ組み込み済み（[決定記録](decisions/0023-host-audit-auditd-zabbix.md)）
    - **統合ダッシュボード（`Home Infra Overview`・稼働中）**：[stacks/zabbix/configure_dashboard.py](../stacks/zabbix/configure_dashboard.py) で既定ダッシュボード（`dashboardid=1`）を 3 ページ構成（`Overview`・`Server & Docker`・`Network, Backup & Security`）へ再設計済み。`auto_start=0` で自動ページ切替を抑止し、`Home Infra Service State`（Active/Down）と `Home Infra Backup Result`（OK/Failed）の値マップを付与して視認性を高めている
+   - **室内温湿度監視＋物理ステータス盤（Arduino UNO R3 + DHT11 + LCD1602 + RGB LED・稼働中）**：[stacks/env-sensor/configure_env_monitoring.py](../stacks/env-sensor/configure_env_monitoring.py) で `ubuntu-desktop` に Zabbix Trapper 4 アイテム（`env.room.temperature_c` / `env.room.humidity_pct` / `env.sensor.status` / `env.sensor.message`）と 4 トリガー（`>= 32°C` 15 分＝警告、`>= 36°C` 10 分＝軽度、湿度 `>= 80%` 30 分＝警告、読取エラー／30 分無応答＝警告）を登録済み。5 分 cron（サンプル設定：`*/5 * * * *` → [stacks/env-sensor/env_to_zabbix.py](../stacks/env-sensor/env_to_zabbix.py)）で USB シリアル（`/dev/serial/by-id/usb-Arduino*`）から中央値を取得・送信しつつ、LCD 3 ページ同期および夜間 LED 制御（`00:00〜06:00 JST`）を行う（[ADR-0033](decisions/0033-arduino-dht11-zabbix-env-sensor.md)）
    - 残り：`スマート電球（IoT）` ×3（ルーター側で IP 予約後に ICMP 追加）、`remote-vm-01`（外部 VM） の監視追加
 2. **Phase 2（本番集約：NAS 導入後）**
    - `DXP4800 Plus` 購入後、Zabbix コンテナ群を NAS 上の Docker へ移設・集約する

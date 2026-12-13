@@ -30,15 +30,17 @@
 - [外部 SaaS・NHI（Non-Human Identity）管理の設計](docs/external-services-design.md) — 状態： 構築済み（`data/external-services.yaml` 公開サンプル台帳と検証スクリプト `validate_external_services.py` 整備済み）
 - [Echo Show 5 自宅基盤監視＋時計ダッシュボードの設計](docs/echo-dashboard-design.md) — 状態： 運用中（LAN 限定独立コンテナ `echo-dashboard`＋最小化 JSON 配信）
 - [隔離 AI エージェント実行基盤の設計（OpenCode）](docs/agent-runtime-design.md) — 状態： 構築済み（Step 1〜5 完了：OpenCode 1.19.6 隔離コンテナ・Authentik Forward Auth＋MFA・RAG MCP 連携・定時ジョブ 3 本稼働中）
-- [自宅インフラ 統制・可視化データ基盤の設計（Infra Data & AI Hub）](docs/data-platform-design.md) — 状態： 構築済み（Step 1〜Step 7 完了：CISA KEV/FIRST EPSS・CVE MTTR・Dependabot 統合・Grafana 8 画面 98 パネル・dbt 37 モデル 112 テスト・n8n WF01〜WF05・`infra-rag-mcp` Tailscale 閉域開放稼働中）
+- [自宅インフラ 統制・可視化データ基盤の設計（Infra Data & AI Hub）](docs/data-platform-design.md) — 状態： 構築済み（Step 1〜Step 7 完了：CISA KEV/FIRST EPSS・CVE MTTR・Dependabot 統合・Grafana 9 画面 108 パネル・dbt 37 モデル 112 テスト・n8n WF01〜WF05・`infra-rag-mcp` Tailscale 閉域開放稼働中）
 - [暫定ファイルサーバーの構成（内蔵 SSD 50 GB ループバック）](docs/fileserver.md) — 状態： 運用中（内蔵 SSD 上限 50 GB ループバック `ext4`・Samba SMB3 暗号化強制・重要データ B2 日次退避・`share` 1 日おきローカル `restic` 退避＆48h クリーンアップ稼働中）
-- [25U ラック・Proxmox VE 検証機移設計画](docs/rack-and-proxmox-plan.md) — 状態： 設計（将来構想・未購入／未構築）
+- [25U ラック・Proxmox VE 検証機移設計画](docs/rack-and-proxmox-plan.md) — 状態： 設計（正面 25U 実装＋電源・配線複合図付き・未購入／未構築）
 - [データの置き場所の方針（YAML から DB へ）](docs/database-policy.md) — 状態： 方針（移行は未実施）
 
 ## 決定の記録（ADR）
 
 採用した案だけでなく、落とした案とその理由を連番で残している。
 
+- [ADR-0033 手元の ELEGOO UNO R3 と DHT11 を ubuntu-desktop へ USB 直結し Zabbix Trapper 室内温湿度監視を導入した](docs/decisions/0033-arduino-dht11-zabbix-env-sensor.md)
+- [ADR-0032 25U ラックに新メイン 5U ゲーミング PC を同居させ CP750PFCLCD JP を左側面下・横置きで維持する](docs/decisions/0032-rack-25u-5u-gaming-and-horizontal-ups.md)
 - [ADR-0031 既存 infra-rag-mcp を Tailscale 閉域の /mcp 限定で開放し 0600 env 読込のローカル stdio ブリッジ経由でボット連携した](docs/decisions/0031-infra-rag-mcp-tailscale-exposure.md)
 - [ADR-0030 GitHub Actions に秘密情報不要のオフライン CI 品質ゲートを導入した](docs/decisions/0030-github-actions-ci-quality-gate.md)
 - [ADR-0029 home-infra の肥大化対策としてリポジトリ専用スキル home-infra-ops を先に整備し新規 MCP の別立ては見送った](docs/decisions/0029-home-infra-ops-skill.md)
@@ -75,7 +77,8 @@
 
 - **端末・ネットワーク**：PC 3 台・iOS 端末・IoT 機器・上流ルーター配下の二重 NAT 構成＋Tailscale 閉域メッシュ（最小権限 ACL・ノードタグ分離：[docs/devices.md](docs/devices.md)・[docs/network.md](docs/network.md)）
 - **Phase 1 管理基盤（Docker・権限最小化済み）**：**Caddy**（`*.home.example.com` ワイルドカード TLS・セキュリティヘッダ・Tailscale 限定）、**Zabbix 8.0 LTS**（3 ページ統合ダッシュボード・`auditd` ホスト監査ログ監視・Discord 通知＋n8n WF01 直結・SAML SSO）、**NetBox v4.7**（CMDB/IPAM・OIDC SSO）、**Fleet Free v4.95.0**（PC 3 台登録・SAML SSO）、**Authentik 2026.8.5**（全 Web 窓口 SSO / Forward Auth＋Passkey パスワードレス＆MFA 強制・Break-glass 疎通完了）、**OpenCode 1.19.6**（5 層隔離コンテナ・Authentik Forward Auth＋MFA・RAG MCP 連携・定時ジョブ 3 本）
-- **Infra 統制・可視化データ基盤＆自動化（Step 1〜Step 7）**：`infra-dwh-postgres`（`pgvector/pgvector:0.8.7-pg17-trixie`）・`infra-dwh-grafana`（`grafana/grafana-oss:12.4.3`・Authentik OIDC SSO・Provisioning 8 ダッシュボード計 98 パネル・UI 直接保存＋Git 書戻し対応）・Read-Only RAG MCP サーバー `infra-rag-mcp`（知識検索・統制 KPI・Fleet/Dependabot/KEV/EPSS/MTTR 差分ツール、`https://mcp.home.example.com/mcp` 限定の Tailscale 閉域開放＋`scripts/infra_rag_mcp_bridge.py` 経由接続対応）・`n8n 2.48.7`（`WF01`〜`WF05`・個別更新限定方針・ROI 定量計測）。毎朝 `04:00 JST`（サンプル設定）に非定常駐 `infra-dwh-pipeline`（`dlt`＋`dbt-core` 37 モデル 112 テスト＋RAG 増分同期・12 問評価）を実行
+- **Infra 統制・可視化データ基盤＆自動化（Step 1〜Step 7）**：`infra-dwh-postgres`（`pgvector/pgvector:0.8.7-pg17-trixie`）・`infra-dwh-grafana`（`grafana/grafana-oss:12.4.3`・Authentik OIDC SSO・Provisioning 9 ダッシュボード計 108 パネル・UI 直接保存＋Git 書戻し対応）・Read-Only RAG MCP サーバー `infra-rag-mcp`（知識検索・統制 KPI・Fleet/Dependabot/KEV/EPSS/MTTR 差分ツール、`https://mcp.home.example.com/mcp` 限定の Tailscale 閉域開放＋`scripts/infra_rag_mcp_bridge.py` 経由接続対応）・`n8n 2.48.7`（`WF01`〜`WF05`・個別更新限定方針・ROI 定量計測）。毎朝 `04:00 JST`（サンプル設定）に非定常駐 `infra-dwh-pipeline`（`dlt`＋`dbt-core` 37 モデル 112 テスト＋RAG 増分同期・12 問評価）を実行
+- **室内環境センサー＋物理ステータス盤**：`stacks/env-sensor/`（`ELEGOO UNO R3`＋`DHT11`＋`LCD1602` 3 ページ切替＋`RGB LED` 夜間 `00:00〜06:00 JST` 消灯/減光・5 分 cron で Zabbix Trapper・`infra_dwh` 同時送信・Grafana 9 本目 10 パネル可視化）
 - **LAN 限定監視ダッシュボード**：`stacks/echo-dashboard/`（独立 `caddy:2-alpine` 読取専用コンテナ・LAN サブネット限定・最小化 JSON 配信）
 - **バックアップ・DR・CI 品質ゲート**：管理基盤 DB 7 本＋全スタック `.env` 一式＋ホスト設定＋暫定ファイルサーバー重要データを `restic` で Backblaze B2（Object Lock 14 日 Governance）へ暗号化日次退避（Zabbix Trapper 監視・復元訓練済み）＋ `/mnt/files/share` の 1 日おきローカル `restic` 退避＆48h クリーンアップ ＋ GitHub → GitLab 日次複製・ref 検証 ＋ [ansible/](ansible/)（NetBox 動的インベントリ＆DR 静的インベントリ）＋ [stacks/backup/restore_dr.py](stacks/backup/restore_dr.py) ＋ 秘密情報不要のオフライン CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）
 - **外部 SaaS・NHI 台帳＆エージェントスキル**：[data/external-services.yaml](data/external-services.yaml)（秘密値非保持・`scripts/validate_external_services.py` 検証）とリポジトリ専用スキル [skills/home-infra-ops/](skills/home-infra-ops/) を整備済み
@@ -96,7 +99,8 @@
 - [stacks/opencode/](stacks/opencode/) — OpenCode 1.19.6 隔離 AI エージェント実行基盤（非 root・`read_only`・Authentik Forward Auth・Read-Only RAG MCP 連携）
 - [stacks/backup/](stacks/backup/) — 管理基盤 DB 7 本・`.env` 一式・ホスト設定 ＆ 暫定ファイルサーバー重要データ → `restic` → Backblaze B2（Object Lock 14 日）日次暗号化バックアップ・DR 自動復元（`restore_dr.py`）・Zabbix Trapper 連携
 - [stacks/repolica/](stacks/repolica/) — GitHub → GitLab 日次 Git リポジトリ複製・ref 検証・Zabbix Trapper 連携
-- [stacks/data-platform/](stacks/data-platform/) — Infra 統制・可視化データ基盤 Step 1〜6＋Dependabot（PostgreSQL 17 `pgvector`・`dlt`＋`dbt-core` 35 モデル 84 テスト・ガバナンス付き RAG・Grafana OSS `12.4.3` 8 画面 90 パネル・Read-Only MCP Gateway `infra-rag-mcp`）
+- [stacks/data-platform/](stacks/data-platform/) — Infra 統制・可視化データ基盤 Step 1〜7＋Dependabot＋室内環境（PostgreSQL 17 `pgvector`・`dlt`＋`dbt-core` 37 モデル 112 テスト・ガバナンス付き RAG・Grafana OSS `12.4.3` 9 画面 108 パネル・Read-Only MCP Gateway `infra-rag-mcp`）
+- [stacks/env-sensor/](stacks/env-sensor/) — `ELEGOO UNO R3 + DHT11 + LCD1602 + RGB LED` USB 直結の室内温湿度監視＋物理ステータス盤スタック（LCD 3 ページ切替・RGB LED 夜間 `00:00〜06:00 JST` 消灯/減光＋EEPROM 永続化・5 分 cron Zabbix Trapper＋`infra_dwh` 同時送信＋ホスト状態 `SYNC`・Grafana 10 パネル可視化）
 - [stacks/n8n/](stacks/n8n/) — `n8n 2.48.7` ワークフロー自動化基盤（Authentik Forward Auth・専用 DB `n8n_app`・`WF01`〜`WF05`・Authentik 監査＆GitHub Issue 連携スクリプト含む）
 - [stacks/fileserver/](stacks/fileserver/) — `ubuntu-desktop` 暫定ファイルサーバー（内蔵 SSD 50 GB ループバック `ext4`・Samba SMB3 暗号化強制・Avahi・UFW）
 - [stacks/echo-dashboard/](stacks/echo-dashboard/) — Echo Show 5 向け LAN 限定常時表示監視ダッシュボード（独立読取専用コンテナ＋最小化 JSON 同期）

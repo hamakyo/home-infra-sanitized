@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>25U ラック将来構成（正面実装＋電源・配線系統）</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #ffffff;
+    color: #0f172a;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 24px 28px 22px;
+    background: #ffffff;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #cbd5e1;
+  }
+  .title-block h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #0f172a;
+  }
+  .subtitle {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: #475569;
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .filter-btn {
+    appearance: none;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #1e293b;
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .filter-btn:hover {
+    background: #f1f5f9;
+  }
+  .filter-btn.active {
+    background: #0f172a;
+    color: #ffffff;
+    border-color: #0f172a;
+  }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+    margin-top: 14px;
+  }
+  @media (max-width: 780px) {
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+  }
+  .metric {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 10px 14px;
+  }
+  .metric-label {
+    font-size: 11px;
+    color: #64748b;
+  }
+  .metric-val {
+    margin-top: 2px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  .metric-sub {
+    margin-top: 2px;
+    font-size: 11px;
+    color: #64748b;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: 1.06fr 1fr;
+    gap: 16px;
+    margin-top: 14px;
+    align-items: start;
+  }
+  @media (max-width: 820px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+
+  .panel {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .panel-title {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .panel-note {
+    font-size: 11px;
+    color: #64748b;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  .rack-svg, .diagram-svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    user-select: none;
+  }
+  .slot-group, .pwr-node {
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+  .slot-group.dimmed, .pwr-node.dimmed {
+    opacity: 0.25;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 11px;
+    color: #475569;
+  }
+  .leg-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+    border: 1px solid currentColor;
+  }
+
+  .cable-list {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .cable-row {
+    display: grid;
+    grid-template-columns: 88px 1fr;
+    gap: 8px;
+    padding: 7px 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #ffffff;
+    font-size: 11.5px;
+    color: #1e293b;
+  }
+  .cable-tag {
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    color: #475569;
+  }
+
+  .inspector {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    background: #ffffff;
+  }
+  .inspector-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .inspector-title {
+    font-weight: 700;
+    font-size: 12.5px;
+    color: #0f172a;
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    border: 1px solid #cbd5e1;
+    color: #475569;
+    background: #f1f5f9;
+  }
+  .badge-live {
+    color: #15803d;
+    border-color: rgba(21, 128, 61, 0.35);
+    background: rgba(21, 128, 61, 0.08);
+  }
+  .badge-direct {
+    color: #b45309;
+    border-color: rgba(180, 83, 9, 0.35);
+    background: rgba(180, 83, 9, 0.08);
+  }
+  .inspector-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px 12px;
+    font-size: 11.5px;
+  }
+  .kv-k {
+    color: #64748b;
+    font-size: 10.5px;
+  }
+  .kv-v {
+    color: #0f172a;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+  }
+  .inspector-note {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: #475569;
+  }
+
+  .footnote {
+    margin-top: 12px;
+    font-size: 11px;
+    color: #64748b;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="topbar">
+    <div class="title-block">
+      <h1>25U ラック将来構成（正面実装＋電源・配線系統）</h1>
+      <p class="subtitle">StarTech.com 4POSTRACK25U 想定 / 状態：設計（ubuntu-desktop のみ稼働中、その他は未購入）</p>
+    </div>
+    <div class="filters" role="group" aria-label="系統フィルタ">
+      <button class="filter-btn active" data-filter="all">すべて</button>
+      <button class="filter-btn" data-filter="ups">UPS 保護系統</button>
+      <button class="filter-btn" data-filter="direct">UPS 非保護</button>
+      <button class="filter-btn" data-filter="net">NW・管理</button>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric">
+      <div class="metric-label">占有 / 空き U 数</div>
+      <div class="metric-val">23U / 25U</div>
+      <div class="metric-sub">空き 2U（21U–22U）</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">推奨 柱間奥行</div>
+      <div class="metric-val">650–720 mm</div>
+      <div class="metric-sub">RMS06-22 ＆ RMS05-22 両立</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">UPS 保護負荷（525W 枠）</div>
+      <div class="metric-val">約 100–175 W</div>
+      <div class="metric-sub">常時稼働目安（保護 4/5 口使用）</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">100V / 15A 系統合計</div>
+      <div class="metric-val">最大 950 W 級</div>
+      <div class="metric-sub">ゲーム高負荷時（1,500W 上限内）</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <section class="panel" aria-label="正面 25U 実装図">
+      <div class="panel-head">
+        <h2 class="panel-title">正面 25U ラック実装図（下から重い順）</h2>
+        <span class="panel-note">1U = 44.45 mm / クリックで詳細</span>
+      </div>
+      <svg id="rackSvg" class="rack-svg" viewBox="0 0 460 640" role="img" aria-label="25U ラック正面実装図"></svg>
+      <div class="legend">
+        <span class="leg-item"><span class="swatch" style="background:rgba(37,99,235,0.14);color:#2563eb;"></span>UPS 保護（サーバー・NAS）</span>
+        <span class="leg-item"><span class="swatch" style="background:rgba(13,148,136,0.14);color:#0d9488;"></span>UPS 保護（ネットワーク・電源）</span>
+        <span class="leg-item"><span class="swatch" style="background:rgba(217,119,6,0.14);color:#d97706;"></span>UPS 非保護（直結）</span>
+        <span class="leg-item"><span class="swatch" style="background:rgba(100,116,139,0.08);color:#64748b;border-style:dashed;"></span>空き U / 余白</span>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="電源・配線系統図">
+      <div class="panel-head">
+        <h2 class="panel-title">電源・配線系統サマリー</h2>
+        <span class="panel-note">100V / 15A（1,500W）系統</span>
+      </div>
+      <svg id="powerSvg" class="diagram-svg" viewBox="0 0 460 364" role="img" aria-label="電源系統図"></svg>
+
+      <div class="cable-list" aria-label="信号・外部配線">
+        <div class="cable-row">
+          <div class="cable-tag">WAN / LAN</div>
+          <div>上流ルーター (192.168.60.1) → 25U パッチパネル → RTX830 → SWX2210-8G → 各機器（WLX222 はラック外設置）</div>
+        </div>
+        <div class="cable-row">
+          <div class="cable-tag">UPS 制御</div>
+          <div>CP750PFCLCD JP → USB HID → ubuntu-desktop（将来 DXP4800 Plus）で NUT 自動シャットダウン連携</div>
+        </div>
+        <div class="cable-row">
+          <div class="cable-tag">管理 OOB</div>
+          <div>外部 IP-KVM（JetKVM / NanoKVM 等・13U–17U 棚板余白）→ 4U Proxmox の HDMI ＆ USB</div>
+        </div>
+        <div class="cable-row">
+          <div class="cable-tag">デスク配線</div>
+          <div>5U ゲーミング PC → DisplayPort / HDMI（3 m 超は光ファイバー DP 推奨）＋ USB ハブ延長</div>
+        </div>
+      </div>
+
+      <div id="inspector" class="inspector" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <div class="footnote">
+    注記：CP750PFCLCD JP は公式仕様上「左側面を下にした横置き」のみ対応（右側面下は通気口閉塞のため厳禁）。将来 ubuntu-desktop を統合すると 18U–20U（3U）が追加で空き、空き計 5U を確保できる。
+  </div>
+</div>
+
+<script>
+(function () {
+  const SLOTS = [
+    {
+      id: "patch",
+      topU: 25, u: 1,
+      label: "1U パッチパネル",
+      sub: "24P キーストーン / ケーブル整線",
+      mount: "1U 固定",
+      group: "net",
+      status: "設計・未購入",
+      power: "無電源（受動）",
+      size: "1U（44.5 mm）",
+      note: "上流回線とラック内各機器の LAN 配線を集約して前面から差し替えやすくする。"
+    },
+    {
+      id: "nw",
+      topU: 24, u: 1,
+      label: "Yamaha RTX830 ＋ SWX2210-8G",
+      sub: "YMO-RACK1U 並列固定（暫定時は棚板で AX4800）",
+      mount: "1U キット",
+      group: "net",
+      powerGroup: "ups",
+      status: "設計・未購入",
+      power: "UPS 保護口 ④（約 15–25W）",
+      size: "各 W220×H43.5/40.5 mm（計 1U）",
+      note: "YMO-RACK1U（1U）で 2 台を並列固定できる。WLX222（無線 AP）は電波減衰を避けるためラック外へ設置する。"
+    },
+    {
+      id: "pdu",
+      topU: 23, u: 1,
+      label: "1U 電源タップ（PDU）",
+      sub: "UPS 系統 / 非保護系統の配線整理用",
+      mount: "1U 固定",
+      group: "net",
+      powerGroup: "ups",
+      status: "設計・未購入",
+      power: "分配用（保護口／直結を明確分離）",
+      size: "1U（背面マウントも可）",
+      note: "UPS 保護側と非保護側を誤接続しないよう、色タグまたは背面コンセント分離で管理する。"
+    },
+    {
+      id: "free",
+      topU: 22, u: 2,
+      label: "空き 2U（排熱・将来拡張枠）",
+      sub: "21U–22U / 棚板運用時の調整枠・将来 2U 機余白",
+      mount: "空き",
+      group: "free",
+      status: "余白",
+      power: "—",
+      size: "2U（88.9 mm）",
+      note: "暫定で 既設ホームルーター を棚板置きする場合の吸収枠にも使える。ubuntu-desktop 統合後は計 5U の空きになる。"
+    },
+    {
+      id: "ubuntu",
+      topU: 20, u: 3,
+      label: "ubuntu-desktop（スリムデスクトップ）",
+      sub: "横置き H97 mm ＋ 棚板 / Phase 1 管理基盤・NUT ホスト",
+      mount: "棚板（横置き）",
+      group: "ups",
+      status: "稼働中",
+      power: "UPS 保護口 ①（約 25–40W）",
+      size: "W333×H97×D383 mm（棚板込 3U）",
+      note: "現在稼働中の主力ホスト。縦置きだと 8U 消費するため横置き 3U で収容する。UPS と USB 接続し NUT で監視する。"
+    },
+    {
+      id: "nas",
+      topU: 17, u: 5,
+      label: "本番 NAS：UGREEN DXP4800 Plus",
+      sub: "W178×H178 mm ＋ 棚板 / 右余白に外部 IP-KVM 設置可",
+      mount: "棚板（縦置き）",
+      group: "ups",
+      status: "設計・未購入",
+      power: "UPS 保護口 ③（約 25–55W）",
+      size: "W178×H178×D257.5 mm（棚板込 5U）",
+      note: "WD Red Plus 8TB×4 予定。19 インチ棚板の右側に約 260 mm の余白があるため外部 IP-KVM の置き場を兼ねられる。"
+    },
+    {
+      id: "proxmox",
+      topU: 12, u: 4,
+      label: "4U Proxmox 検証機（workstation-01 移設）",
+      sub: "SilverStone RM41-506 ＋ RMS06-22 / Ryzen 5 3500・B450",
+      mount: "スライドレール",
+      group: "ups",
+      status: "設計・未購入",
+      power: "UPS 保護口 ②（常時 35–55W 目安）",
+      size: "4U・奥行 446 mm（レール 570–731 mm）",
+      note: "月額電気代 2,000 円上限（40 円/kWh 換算 69W 以下）を守る常時稼働検証機。未使用 NVMe 256GB と外部 IP-KVM を組み合わせる。"
+    },
+    {
+      id: "gaming",
+      topU: 8, u: 5,
+      label: "5U 新メイン ゲーミング PC",
+      sub: "例：SilverStone RM51 / RM52 ＋ RMS05-22（直結系統）",
+      mount: "スライドレール",
+      group: "direct",
+      status: "設計・未購入",
+      power: "UPS 非保護・壁 / 専用 PDU 直結（高負荷 400–700W 級）",
+      size: "5U・奥行 485–560 mm（レール 595–936 mm）",
+      note: "大型空冷・360 mm 水冷・ハイエンド GPU を収容可能。高負荷電力が 525W UPS を超えるため必ず非保護系統へ分離する。"
+    },
+    {
+      id: "ups",
+      topU: 3, u: 3,
+      label: "UPS：CyberPower CP750PFCLCD JP",
+      sub: "左側面下・横置き H100 mm ＋ 耐荷重 1U 棚板（525W / ファンレス）",
+      mount: "耐荷重棚板（横置き）",
+      group: "ups",
+      status: "設計・未購入",
+      power: "750VA / 525W（保護 5 口＋サージ 5 口）",
+      size: "横置き W246×H100×D260 mm（約 6.9 kg / 3U）",
+      note: "公式マニュアルで左側面下の横置き対応（右側面下は通気口塞ぎのため厳禁）。縦置き 6U から 3U 節約しつつ最下段へ重心を置ける。"
+    }
+  ];
+
+  const PALETTE = {
+    ups:    { fill: "rgba(37, 99, 235, 0.10)",  stroke: "#2563eb", tag: "#1d4ed8" },
+    net:    { fill: "rgba(13, 148, 136, 0.10)", stroke: "#0d9488", tag: "#0f766e" },
+    direct: { fill: "rgba(217, 119, 6, 0.11)",  stroke: "#d97706", tag: "#b45309" },
+    free:   { fill: "rgba(100, 116, 139, 0.06)", stroke: "#94a3b8", tag: "#64748b", dash: "4 3" }
+  };
+
+  let currentFilter = "all";
+  let selectedId = "ups";
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, text) {
+    const node = document.createElementNS(svgNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      node.setAttribute(k, String(v));
+    }
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function matchesFilter(slot, filter) {
+    if (filter === "all") return true;
+    if (filter === "ups") return slot.group === "ups" || slot.powerGroup === "ups";
+    if (filter === "direct") return slot.group === "direct";
+    if (filter === "net") return slot.group === "net" || slot.id === "nas" || slot.id === "proxmox";
+    return true;
+  }
+
+  function renderRack() {
+    const svg = document.getElementById("rackSvg");
+    svg.innerHTML = "";
+
+    const rowH = 23;
+    const topPad = 24;
+    const rackX = 52;
+    const rackW = 368;
+    const rackH = 25 * rowH;
+
+    svg.appendChild(el("rect", {
+      x: rackX - 10, y: topPad - 8,
+      width: rackW + 20, height: rackH + 16,
+      rx: 6, fill: "#ffffff", stroke: "#cbd5e1", "stroke-width": 1.5
+    }));
+    svg.appendChild(el("rect", {
+      x: rackX - 8, y: topPad, width: 8, height: rackH,
+      fill: "#e2e8f0", opacity: 0.85
+    }));
+    svg.appendChild(el("rect", {
+      x: rackX + rackW, y: topPad, width: 8, height: rackH,
+      fill: "#e2e8f0", opacity: 0.85
+    }));
+
+    svg.appendChild(el("text", {
+      x: rackX, y: 12, fill: "#64748b", "font-size": 10.5,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "TOP (25U)"));
+    svg.appendChild(el("text", {
+      x: rackX + rackW, y: 12, "text-anchor": "end", fill: "#64748b", "font-size": 10.5,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "19\" EIA-310-E（有効幅 約 450 mm）"));
+
+    for (let u = 25; u >= 1; u--) {
+      const idx = 25 - u;
+      const y = topPad + idx * rowH;
+      svg.appendChild(el("line", {
+        x1: rackX, y1: y, x2: rackX + rackW, y2: y,
+        stroke: "#e2e8f0", "stroke-width": 0.65
+      }));
+      svg.appendChild(el("text", {
+        x: rackX - 16, y: y + rowH * 0.67, "text-anchor": "end",
+        fill: "#64748b", "font-size": 9.5,
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+      }, `${u}U`));
+      svg.appendChild(el("rect", {
+        x: rackX + rackW + 2, y: y + rowH / 2 - 1.5,
+        width: 4, height: 3, rx: 0.5, fill: "#94a3b8", opacity: 0.55
+      }));
+    }
+
+    const footY = topPad + rackH + 8;
+    svg.appendChild(el("text", {
+      x: rackX + rackW / 2, y: footY + 18, "text-anchor": "middle",
+      fill: "#64748b", "font-size": 10.5,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "FLOOR / 耐荷重：固定 544 kg・キャスター 300 kg"));
+
+    SLOTS.forEach((slot) => {
+      const p = PALETTE[slot.group];
+      const topIdx = 25 - slot.topU;
+      const y = topPad + topIdx * rowH + 2;
+      const h = slot.u * rowH - 4;
+      const active = matchesFilter(slot, currentFilter);
+      const isSelected = slot.id === selectedId;
+
+      const g = el("g", {
+        class: `slot-group${active ? "" : " dimmed"}`,
+        "data-id": slot.id
+      });
+      g.addEventListener("click", () => { selectedId = slot.id; renderAll(); });
+
+      const rectAttrs = {
+        x: rackX + 3, y, width: rackW - 6, height: h, rx: 4,
+        fill: p.fill, stroke: p.stroke, "stroke-width": isSelected ? 2.1 : 1.15
+      };
+      if (p.dash) rectAttrs["stroke-dasharray"] = p.dash;
+      g.appendChild(el("rect", rectAttrs));
+
+      if (slot.mount.includes("棚板")) {
+        g.appendChild(el("line", {
+          x1: rackX + 7, y1: y + h - 3.5,
+          x2: rackX + rackW - 7, y2: y + h - 3.5,
+          stroke: p.stroke, "stroke-width": 2, opacity: 0.5
+        }));
+      }
+
+      const uText = slot.u === 1 ? `${slot.topU}U` : `${slot.topU - slot.u + 1}–${slot.topU}U (${slot.u}U)`;
+      const textY = slot.u === 1 ? y + h * 0.68 : y + Math.min(20, h * 0.36);
+
+      g.appendChild(el("text", {
+        x: rackX + 12, y: textY, fill: "#0f172a",
+        "font-size": slot.u === 1 ? 10.5 : 11.5, "font-weight": 650
+      }, slot.label));
+
+      g.appendChild(el("text", {
+        x: rackX + rackW - 10, y: textY, "text-anchor": "end",
+        fill: p.tag, "font-size": 9.5,
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace", "font-weight": 600
+      }, uText));
+
+      if (slot.u >= 2) {
+        g.appendChild(el("text", {
+          x: rackX + 12, y: textY + 15, fill: "#475569", "font-size": 10
+        }, slot.sub));
+      }
+
+      if (slot.u >= 3) {
+        g.appendChild(el("text", {
+          x: rackX + 12, y: y + h - 10,
+          fill: slot.status === "稼働中" ? "#15803d" : "#64748b",
+          "font-size": 9.5,
+          "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace",
+          "font-weight": slot.status === "稼働中" ? 650 : 500
+        }, `${slot.mount} / ${slot.status}`));
+      }
+
+      svg.appendChild(g);
+    });
+  }
+
+  function renderPower() {
+    const svg = document.getElementById("powerSvg");
+    svg.innerHTML = "";
+
+    const isUpsOn = currentFilter === "all" || currentFilter === "ups" || currentFilter === "net";
+    const isDirOn = currentFilter === "all" || currentFilter === "direct";
+
+    const defs = el("defs");
+    ["#2563eb", "#d97706", "#0d9488", "#64748b"].forEach((col, i) => {
+      const m = el("marker", {
+        id: `arr-${i}`, viewBox: "0 0 10 10",
+        refX: 8, refY: 5, markerWidth: 6, markerHeight: 6,
+        orient: "auto-start-reverse"
+      });
+      m.appendChild(el("path", { d: "M 0 1 L 10 5 L 0 9 z", fill: col }));
+      defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+
+    svg.appendChild(el("rect", {
+      x: 118, y: 8, width: 224, height: 42, rx: 6,
+      fill: "#ffffff", stroke: "#334155", "stroke-width": 1.3
+    }));
+    svg.appendChild(el("text", {
+      x: 230, y: 26, "text-anchor": "middle",
+      fill: "#0f172a", "font-size": 11.5, "font-weight": 650
+    }, "居室 壁コンセント（100V / 15A）"));
+    svg.appendChild(el("text", {
+      x: 230, y: 41, "text-anchor": "middle",
+      fill: "#64748b", "font-size": 10,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "上限 1,500W（エアコン等と別系統を推奨）"));
+
+    svg.appendChild(el("path", {
+      d: "M 180 50 L 180 68 L 122 68 L 122 86",
+      fill: "none", stroke: "#2563eb", "stroke-width": 1.6,
+      opacity: isUpsOn ? 1 : 0.25, "marker-end": "url(#arr-0)"
+    }));
+    svg.appendChild(el("path", {
+      d: "M 280 50 L 280 68 L 352 68 L 352 86",
+      fill: "none", stroke: "#d97706", "stroke-width": 1.6,
+      opacity: isDirOn ? 1 : 0.25, "marker-end": "url(#arr-1)"
+    }));
+
+    const upsG = el("g", { class: `pwr-node${isUpsOn ? "" : " dimmed"}` });
+    upsG.addEventListener("click", () => { selectedId = "ups"; renderAll(); });
+    upsG.appendChild(el("rect", {
+      x: 14, y: 90, width: 220, height: 52, rx: 6,
+      fill: "rgba(37, 99, 235, 0.10)", stroke: "#2563eb",
+      "stroke-width": selectedId === "ups" ? 2.1 : 1.3
+    }));
+    upsG.appendChild(el("text", {
+      x: 124, y: 109, "text-anchor": "middle",
+      fill: "#0f172a", "font-size": 11, "font-weight": 650
+    }, "UPS：CP750PFCLCD JP（1–3U 横置き）"));
+    upsG.appendChild(el("text", {
+      x: 124, y: 124, "text-anchor": "middle",
+      fill: "#1d4ed8", "font-size": 9.8,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "750VA / 525W・正弦波・保護 5 口"));
+    upsG.appendChild(el("text", {
+      x: 124, y: 136, "text-anchor": "middle",
+      fill: "#475569", "font-size": 9.2
+    }, "左側面下設置 / ファンレス"));
+    svg.appendChild(upsG);
+
+    const dirBus = el("g", { class: `pwr-node${isDirOn ? "" : " dimmed"}` });
+    dirBus.appendChild(el("rect", {
+      x: 256, y: 90, width: 190, height: 52, rx: 6,
+      fill: "rgba(217, 119, 6, 0.11)", stroke: "#d97706", "stroke-width": 1.3
+    }));
+    dirBus.appendChild(el("text", {
+      x: 351, y: 110, "text-anchor": "middle",
+      fill: "#0f172a", "font-size": 11, "font-weight": 650
+    }, "UPS 非保護系統（直結）"));
+    dirBus.appendChild(el("text", {
+      x: 351, y: 125, "text-anchor": "middle",
+      fill: "#b45309", "font-size": 9.8,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "壁コンセント / サージ保護 PDU"));
+    dirBus.appendChild(el("text", {
+      x: 351, y: 137, "text-anchor": "middle",
+      fill: "#475569", "font-size": 9.2
+    }, "525W UPS 過負荷を防ぐため分離"));
+    svg.appendChild(dirBus);
+
+    const upsLoads = [
+      { id: "ubuntu",  name: "① ubuntu-desktop (18–20U)", watt: "25–40W・稼働中", col: "#2563eb" },
+      { id: "proxmox", name: "② 4U Proxmox 検証機 (9–12U)", watt: "35–55W・月 2,000 円枠", col: "#2563eb" },
+      { id: "nas",     name: "③ NAS：DXP4800 Plus (13–17U)", watt: "25–55W・4 ベイ想定", col: "#2563eb" },
+      { id: "nw",      name: "④ NW：RTX830＋SWX2210 (24U)", watt: "15–25W（⑤口は予備）", col: "#0d9488" }
+    ];
+
+    svg.appendChild(el("line", {
+      x1: 24, y1: 142, x2: 24, y2: 322,
+      stroke: "#2563eb", "stroke-width": 1.4, opacity: isUpsOn ? 0.85 : 0.2
+    }));
+
+    upsLoads.forEach((item, idx) => {
+      const y = 160 + idx * 48;
+      const active = matchesFilter(SLOTS.find(s => s.id === item.id), currentFilter);
+      const isSel = selectedId === item.id;
+
+      svg.appendChild(el("line", {
+        x1: 24, y1: y + 18, x2: 36, y2: y + 18,
+        stroke: item.col, "stroke-width": 1.3, opacity: active ? 0.9 : 0.2
+      }));
+
+      const g = el("g", { class: `pwr-node${active ? "" : " dimmed"}` });
+      g.addEventListener("click", () => { selectedId = item.id; renderAll(); });
+      g.appendChild(el("rect", {
+        x: 36, y, width: 198, height: 38, rx: 5,
+        fill: "#ffffff", stroke: item.col, "stroke-width": isSel ? 2.1 : 1.1
+      }));
+      g.appendChild(el("text", {
+        x: 44, y: y + 16, fill: "#0f172a", "font-size": 9.8, "font-weight": 600
+      }, item.name));
+      g.appendChild(el("text", {
+        x: 44, y: y + 30, fill: "#64748b", "font-size": 9.2,
+        "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+      }, item.watt));
+      svg.appendChild(g);
+    });
+
+    svg.appendChild(el("path", {
+      d: "M 234 116 L 245 116 L 245 178 L 236 178",
+      fill: "none", stroke: "#0d9488", "stroke-width": 1.2,
+      "stroke-dasharray": "3 2", opacity: isUpsOn ? 0.9 : 0.2,
+      "marker-end": "url(#arr-2)"
+    }));
+    svg.appendChild(el("rect", {
+      x: 235, y: 145, width: 20, height: 12, rx: 2,
+      fill: "#f8fafc", opacity: isUpsOn ? 1 : 0.2
+    }));
+    svg.appendChild(el("text", {
+      x: 245, y: 154, "text-anchor": "middle",
+      fill: "#0f766e", "font-size": 8.5, "font-weight": 600,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "USB"));
+
+    svg.appendChild(el("line", {
+      x1: 351, y1: 142, x2: 351, y2: 162,
+      stroke: "#d97706", "stroke-width": 1.5, opacity: isDirOn ? 1 : 0.25,
+      "marker-end": "url(#arr-1)"
+    }));
+
+    const gNode = el("g", { class: `pwr-node${isDirOn ? "" : " dimmed"}` });
+    gNode.addEventListener("click", () => { selectedId = "gaming"; renderAll(); });
+    gNode.appendChild(el("rect", {
+      x: 256, y: 166, width: 190, height: 64, rx: 5,
+      fill: "#ffffff", stroke: "#d97706",
+      "stroke-width": selectedId === "gaming" ? 2.1 : 1.2
+    }));
+    gNode.appendChild(el("text", {
+      x: 266, y: 185, fill: "#0f172a", "font-size": 10.8, "font-weight": 650
+    }, "5U ゲーミング PC (4–8U)"));
+    gNode.appendChild(el("text", {
+      x: 266, y: 201, fill: "#b45309", "font-size": 9.8,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "高負荷 400–700W 級"));
+    gNode.appendChild(el("text", {
+      x: 266, y: 217, fill: "#64748b", "font-size": 9.3
+    }, "※ 保護するなら専用大容量 UPS を別置"));
+    svg.appendChild(gNode);
+
+    svg.appendChild(el("rect", {
+      x: 256, y: 248, width: 190, height: 96, rx: 5,
+      fill: "#f1f5f9", stroke: "#cbd5e1", "stroke-width": 1
+    }));
+    svg.appendChild(el("text", {
+      x: 266, y: 268, fill: "#0f172a", "font-size": 10.5, "font-weight": 650
+    }, "電力バランスの目安"));
+    svg.appendChild(el("text", {
+      x: 266, y: 286, fill: "#475569", "font-size": 9.6,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "UPS 側常時：100–175W / 525W"));
+    svg.appendChild(el("text", {
+      x: 266, y: 302, fill: "#475569", "font-size": 9.6,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "PC 高負荷 ：400–700W"));
+    svg.appendChild(el("text", {
+      x: 266, y: 318, fill: "#475569", "font-size": 9.6,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "モニター等： 50–100W"));
+    svg.appendChild(el("text", {
+      x: 266, y: 335, fill: "#0f172a", "font-size": 9.8, "font-weight": 650,
+      "font-family": "ui-monospace, SFMono-Regular, Menlo, monospace"
+    }, "合計ピーク：600–950W / 1,500W"));
+  }
+
+  function renderInspector() {
+    const slot = SLOTS.find(s => s.id === selectedId) || SLOTS[0];
+    const box = document.getElementById("inspector");
+    const uRange = slot.u === 1 ? `${slot.topU}U` : `${slot.topU - slot.u + 1}U–${slot.topU}U（${slot.u}U）`;
+    let badgeClass = "badge";
+    if (slot.status === "稼働中") badgeClass += " badge-live";
+    else if (slot.group === "direct") badgeClass += " badge-direct";
+
+    box.innerHTML = `
+      <div class="inspector-head">
+        <span class="inspector-title">${slot.label}</span>
+        <span class="${badgeClass}">${slot.status}</span>
+      </div>
+      <div class="inspector-grid">
+        <div><div class="kv-k">配置スロット</div><div class="kv-v">${uRange}</div></div>
+        <div><div class="kv-k">固定方式</div><div class="kv-v">${slot.mount}</div></div>
+        <div><div class="kv-k">寸法目安</div><div class="kv-v">${slot.size}</div></div>
+        <div><div class="kv-k">電源系統</div><div class="kv-v">${slot.power}</div></div>
+      </div>
+      <div class="inspector-note">${slot.note}</div>
+    `;
+  }
+
+  function renderAll() {
+    renderRack();
+    renderPower();
+    renderInspector();
+  }
+
+  document.querySelectorAll(".filter-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      currentFilter = btn.dataset.filter;
+      renderAll();
+    });
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

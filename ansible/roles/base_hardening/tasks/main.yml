@@ -248,3 +248,10 @@
     enabled: true
     state: started
     daemon_reload: true
+
+- name: Add infra user to dialout group when USB environment sensor is enabled
+  ansible.builtin.user:
+    name: "{{ infra_user }}"
+    groups: dialout
+    append: true
+  when: host_env_sensor_enabled | default(false) | bool

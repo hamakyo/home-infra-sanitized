@@ -95,7 +95,7 @@ PostgreSQL の `infra_dwh` データベース内を 3 スキーマへ分離す�
 - 構築後、`infra-dwh-postgres` の `pg_dump` を `stacks/backup/backup_phase1_db.py` の退避対象へ組み込む（`mart` 定義と Grafana ダッシュボードは Git 正本、`raw` 履歴と Grafana 状態は日次 B2 退避で二重保全する）。
 
 ### 5. ダッシュボードの UI 編集と Git 書き戻し（追加）
-- `stacks/data-platform/grafana/provisioning/dashboards/provider.yaml` で `editable: true` と `allowUiUpdates: true` を有効化し、全 8 ダッシュボードを Grafana UI からそのまま保存（PostgreSQL `grafana_app` へ永続化・日次 B2 退避対象）できる構成にしている
+- `stacks/data-platform/grafana/provisioning/dashboards/provider.yaml` で `editable: true` と `allowUiUpdates: true` を有効化し、全 9 ダッシュボードを Grafana UI からそのまま保存（PostgreSQL `grafana_app` へ永続化・日次 B2 退避対象）できる構成にしている
 - Provisioning 側 JSON を後から更新するとファイル側が DB 側を上書きする仕様のため、UI でレイアウト等を調整した結果を Git 正本へ反映したいときは `python3 stacks/data-platform/export_dashboards.py`（確認のみなら `--dry-run`、新規作成ダッシュボードも含める場合は `--include-new`）で `grafana/provisioning/dashboards/json/` へ書き戻してから commit & push する
 
 ## 段階構築計画（Step 1）
@@ -233,4 +233,5 @@ Step 1 の `infra-dwh-postgres`（`pgvector 0.8.7`）と日次バッチ `infra-d
   - `mart_cve_lifecycle`（CVE 単位の初回/最終観測・解消・MTTR・滞留日数）および `mart_vulnerability_mttr`（全体／優先度別／日次の平均・中央値 MTTR）を追加
 - **Grafana・MCP・`WF05` 連携**
   - **`Endpoint & Vulnerability Trends`**（`uid: infra-endpoint-vulnerability-v1`）を 11 → **19 パネル**へ拡張（全 8 ダッシュボード計 **98 パネル**）
+  - **`Room Environment & Sensor Telemetry (Arduino DHT11)`**（`uid: infra-room-environment-v1`・**10 パネル**）：`stacks/env-sensor/` から 5 分粒度で `raw.room_env_readings` へ追記し、`mart.mart_room_env_readings`（不快指数 DI・露点温度算出）および `mart.mart_room_env_daily` 経由で現在室温・湿度・不快指数・露点温度・センサー状態・各種推移・日別 JST サマリ・計測履歴を可視化（全 9 ダッシュボード計 **108 パネル**・5 分リアルタイム更新）
   - `infra-rag-mcp`（`get_vulnerability_delta_report`）と `WF05` へ KEV・高 EPSS・MTTR サマリを統合済み
